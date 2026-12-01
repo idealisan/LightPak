@@ -1,144 +1,110 @@
 package com.lightpak.app.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
-import com.lightpak.app.ui.ios.IosIcon
-import com.lightpak.app.ui.ios.IosIconName
-import com.lightpak.app.ui.ios.IosLargeTitle
-import com.lightpak.app.ui.ios.IosRow
-import com.lightpak.app.ui.ios.IosSection
-import com.lightpak.app.ui.ios.IosSegmentedControl
-import com.lightpak.app.ui.ios.IosSwitch
-import com.lightpak.app.ui.ios.IosTopBar
-import com.lightpak.app.ui.ios.IosTypography
-import com.lightpak.app.ui.ios.LocalIosColors
-import com.lightpak.app.ui.ios.Text
-import com.lightpak.app.ui.ios.iosClickable
 import com.lightpak.app.vm.MainViewModel
+import io.github.robinpcrd.cupertino.CupertinoSegmentedControl
+import io.github.robinpcrd.cupertino.CupertinoSegmentedControlTab
+import io.github.robinpcrd.cupertino.CupertinoText
+import io.github.robinpcrd.cupertino.ExperimentalCupertinoApi
+import io.github.robinpcrd.cupertino.section.link
+import io.github.robinpcrd.cupertino.section.section
+import io.github.robinpcrd.cupertino.section.sectionTitle
+import io.github.robinpcrd.cupertino.section.switch
+import io.github.robinpcrd.cupertino.theme.CupertinoTheme
 
+@OptIn(ExperimentalCupertinoApi::class)
 @Composable
-fun GlobalScreen(vm: MainViewModel) {
-    val colors = LocalIosColors.current
-    val listState = rememberLazyListState()
-    val collapsed = listState.firstVisibleItemScrollOffset > 30
+fun GlobalScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
     val global = vm.config.value.global
-
-    Column(modifier = Modifier.fillMaxSize()) {
-        IosTopBar(title = "全局", collapsed = collapsed) {
-            IosIcon(
-                IosIconName.Gear,
-                colors.blue,
-                Modifier.size(22.dp).iosClickable { },
+    LazyColumn(modifier = Modifier.fillMaxSize()) {
+        item {
+            CupertinoText(
+                text = "全局",
+                style = CupertinoTheme.typography.largeTitle,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
             )
         }
-        LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
-            item { IosLargeTitle("全局") }
 
-            item {
-                IosSection(title = "连接", footer = "启用后由系统 VPN 接管全部流量") {
-                    IosRow(
-                        title = "状态",
-                        subtitle = if (vm.vpnConnected.value) "已连接 · 流量受保护" else "未连接",
-                        trailing = {
-                            Box(
-                                Modifier
-                                    .size(9.dp)
-                                    .clip(CircleShape)
-                                    .background(if (vm.vpnConnected.value) colors.green else colors.tertiaryLabel),
-                            )
-                        },
-                    )
-                    IosRow(
-                        title = "启用 VPN",
-                        trailing = { IosSwitch(vm.vpnConnected.value, { vm.toggleVpn() }) },
-                        divider = false,
-                    )
-                }
-            }
+        section(title = { CupertinoText("连接".sectionTitle()) }) {
+            link(
+                onClick = {},
+                title = { CupertinoText("状态") },
+                caption = {
+                    CupertinoText(if (vm.vpnConnected.value) "已连接" else "未连接")
+                },
+            )
+            switch(
+                checked = vm.vpnConnected.value,
+                onCheckedChange = { onToggleVpn() },
+                title = { CupertinoText("启用 VPN") },
+            )
+        }
 
-            item {
-                IosSection(title = "实时流量") {
-                    IosRow(
-                        title = "上传",
-                        subtitle = formatBytes(vm.upBytes.value),
-                        divider = true,
-                    )
-                    IosRow(
-                        title = "下载",
-                        subtitle = formatBytes(vm.downBytes.value),
-                        divider = false,
-                    )
-                }
-            }
+        section(title = { CupertinoText("实时流量".sectionTitle()) }) {
+            link(
+                onClick = {},
+                title = { CupertinoText("上传") },
+                caption = { CupertinoText(formatBytes(vm.upBytes.value)) },
+            )
+            link(
+                onClick = {},
+                title = { CupertinoText("下载") },
+                caption = { CupertinoText(formatBytes(vm.downBytes.value)) },
+            )
+        }
 
-            item {
-                IosSection(title = "路由") {
-                    IosRow(
-                        title = "绕过大陆",
-                        subtitle = "geosite:cn / geoip:cn 直连",
-                        trailing = {
-                            IosSwitch(global.routeCn, { vm.updateGlobal { it.copy(routeCn = it.routeCn.not()) } })
-                        },
-                    )
-                    IosRow(
-                        title = "屏蔽广告",
-                        trailing = {
-                            IosSwitch(global.routeAds, { vm.updateGlobal { it.copy(routeAds = it.routeAds.not()) } })
-                        },
-                    )
-                    IosRow(
-                        title = "域名策略",
-                        subtitle = if (global.domainStrategy == "asis") "AsIs（不解析列表外域名）" else "IPIfNonMatch",
-                        onClick = {
-                            val next = if (global.domainStrategy == "asis") "ipifnonmatch" else "asis"
-                            vm.updateGlobal { it.copy(domainStrategy = next) }
-                        },
-                        showDisclosure = true,
-                        divider = false,
-                    )
-                }
-            }
+        section(title = { CupertinoText("路由".sectionTitle()) }) {
+            switch(
+                checked = global.routeCn,
+                onCheckedChange = { checked -> vm.updateGlobal { cfg -> cfg.copy(routeCn = checked) } },
+                title = { CupertinoText("绕过大陆") },
+            )
+            switch(
+                checked = global.routeAds,
+                onCheckedChange = { checked -> vm.updateGlobal { cfg -> cfg.copy(routeAds = checked) } },
+                title = { CupertinoText("屏蔽广告") },
+            )
+            link(
+                onClick = {
+                    val next = if (global.domainStrategy == "asis") "ipifnonmatch" else "asis"
+                    vm.updateGlobal { cfg -> cfg.copy(domainStrategy = next) }
+                },
+                title = { CupertinoText("域名策略") },
+                caption = {
+                    CupertinoText(if (global.domainStrategy == "asis") "AsIs" else "IPIfNonMatch")
+                },
+            )
+        }
 
+        section(title = { CupertinoText("DNS 预设".sectionTitle()) }) {
             item {
-                IosSection(title = "DNS 预设") {
-                    IosSegmentedControl(
-                        items = listOf("系统", "阿里", "CF"),
-                        selectedIndex = when (global.dnsPreset) {
-                            "ali", "ali-doh" -> 1
-                            "cf", "cf-doh" -> 2
-                            else -> 0
-                        },
-                        onSelect = { index ->
-                            val preset = when (index) { 1 -> "ali"; 2 -> "cf"; else -> "system" }
-                            vm.updateGlobal { it.copy(dnsPreset = preset) }
-                        },
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
+                val presets = listOf("系统", "阿里", "CF")
+                val selected = when (global.dnsPreset) {
+                    "ali", "ali-doh" -> 1
+                    "cf", "cf-doh" -> 2
+                    else -> 0
                 }
-            }
-
-            item {
-                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp)) {
-                    Text(
-                        text = "LightPak · 参考 sun-ray 构建的原生安卓 VPN 客户端",
-                        style = IosTypography.caption1,
-                        color = colors.secondaryLabel,
-                    )
-                }
+                CupertinoSegmentedControl(
+                    selectedTabIndex = selected,
+                    tabs = {
+                        presets.forEachIndexed { index, label ->
+                            CupertinoSegmentedControlTab(
+                                onClick = {
+                                    val value = when (index) { 1 -> "ali"; 2 -> "cf"; else -> "system" }
+                                    vm.updateGlobal { cfg -> cfg.copy(dnsPreset = value) }
+                                },
+                                isSelected = index == selected,
+                            ) {
+                                CupertinoText(label)
+                            }
+                        }
+                    },
+                )
             }
         }
     }

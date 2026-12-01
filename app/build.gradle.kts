@@ -80,6 +80,9 @@ dependencies {
 
     implementation(libs.kotlinx.serialization.json)
 
+    // iOS 风格组件库（活跃 fork，Kotlin 2.2 / Compose 1.8 兼容）
+    implementation(libs.cupertino)
+
     // xray-core engine built by gomobile; see gobridge/.
     implementation(files("libs/xray.aar"))
 

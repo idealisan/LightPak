@@ -4,12 +4,18 @@ import android.app.Application
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
 import com.lightpak.app.data.AppConfig
 import com.lightpak.app.data.ConfigRepository
 import com.lightpak.app.data.GlobalConfig
 import com.lightpak.app.data.ServerConfig
 import com.lightpak.app.data.defaultServer
+import com.lightpak.app.vpn.VpnState
+import com.lightpak.app.vpn.XrayController
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -25,6 +31,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val downBytes = mutableStateOf(0L)
     val logs = mutableStateListOf<String>()
     val configError = mutableStateOf(repository.lastError)
+
+    init {
+        viewModelScope.launch {
+            VpnState.connected.collect { vpnConnected.value = it }
+        }
+        viewModelScope.launch {
+            VpnState.uplink.collect { upBytes.value = it }
+        }
+        viewModelScope.launch {
+            VpnState.downlink.collect { downBytes.value = it }
+        }
+        viewModelScope.launch {
+            while (isActive) {
+                if (VpnState.connected.value) {
+                    VpnState.uplink.value = XrayController.uplink()
+                    VpnState.downlink.value = XrayController.downlink()
+                }
+                delay(1000)
+            }
+        }
+    }
 
     fun updateGlobal(block: (GlobalConfig) -> GlobalConfig) {
         val next = _config.value.copy(global = block(_config.value.global))
@@ -65,11 +92,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun appendLog(line: String) {
         logs.add(line)
         if (logs.size > 200) logs.removeAt(0)
-    }
-
-    fun toggleVpn() {
-        vpnConnected.value = !vpnConnected.value
-        appendLog(if (vpnConnected.value) "VPN 已连接" else "VPN 已断开")
     }
 
     fun clearLogs() {

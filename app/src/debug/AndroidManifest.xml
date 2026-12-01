@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- 仅 debug 构建：方便 adb 直接触发 VPN 服务做端到端验证。 -->
+        <receiver
+            android:name=".vpn.DebugStartReceiver"
+            android:exported="true" />
+    </application>
+</manifest>

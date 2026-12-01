@@ -36,12 +36,11 @@
 
 ## UI 硬规则：严格复刻 iOS 风格
 
-- **UI 视觉与交互以 Apple Human Interface Guidelines（HIG）为准**。禁止使用 Material 3 默认组件外观（MaterialButton、MaterialSwitch、BottomNavigation 等）。
-- 使用底部 **Tab Bar**（全局 / 服务器 / 订阅 / 策略 / 日志）、**iOS Switch**（51×31 轨道、27 滑块、绿色开启、300ms 弹簧动画）、**分组列表（inset grouped）**、**Large Title 滚动折叠**、语义色与深色模式。
-- 所有可交互元素最小触控目标 44×44pt；字体用 `sp` 随系统缩放（等价 Dynamic Type）；适配 WindowInsets 安全区与横竖屏。
-- Tab Bar / Navigation Bar 的 Liquid Glass 效果允许用背景模糊 + 半透明近似（Android 12+ 用 RenderEffect Blur，低版本降级实色），内容层不使用玻璃效果。
-- SF Pro / SF Symbols 不可直接分发：用系统无衬线字体与自绘矢量图标近似，保持单色与 filled 选中态。
-- 遵循 HIG 交互：弹簧动效、按压反馈与 HapticFeedback、页面右滑返回、Sheet 下滑关闭、Alert 的 Cancel 在左/默认按钮在右、destructive 用红色。
+- **UI 组件一律使用 compose-cupertino**（`io.github.robinpcrd:cupertino`，版本固定在 `gradle/libs.versions.toml`），不要自绘控件，也不要用 Material 3 默认组件外观。
+- 页面结构：`CupertinoTheme` → `CupertinoScaffold` → `CupertinoTopAppBar` + `CupertinoNavigationBar`（五个 tab：全局 / 服务器 / 订阅 / 策略 / 日志）+ LazyColumn 的 `section { link / switch }` DSL。
+- 遵循 Apple HIG：Large Title、分组列表、iOS Switch、44pt 触控目标、`sp` 字体缩放（Dynamic Type）、深色模式、安全区与横竖屏。
+- SF Pro / SF Symbols 不可直接分发：使用库自带的 `CupertinoIcons` 矢量图标，保持单色与 filled 选中态。
+- `CupertinoScaffold` 已提供顶栏/底栏的模糊与半透明效果（近似 Liquid Glass），不要自己再套一层。
 - 信息架构以 sun-ray GUI 的五个 tab 为准，不另起一套布局。
 
 ## 内核与配置兼容
@@ -51,3 +50,12 @@
 - 本地 `replace` 指向 sun-ray 的 xray-core 子模块仅用于重新生成 AAR；**AAR 是预构建产物，随仓库提交**，GitHub Actions 只负责编译 APK，不在 CI 里跑 gomobile。
 - 重新生成 AAR 时使用 arm64 单架构：`gomobile bind -target=android/arm64 -androidapi 24 -ldflags=-checklinkname=0 -o app/libs/xray.aar ./gobridge`。
 - APK 目前**只支持 arm64-v8a**；x86 / armv7 短期不做，有需求再评估。
+
+## 依赖版本锁定（保证以后仍可构建）
+
+- 所有 Gradle/Maven 依赖必须是**精确版本**，集中在 `gradle/libs.versions.toml`；禁止 `+`、`latest.release` 等动态版本。
+- Gradle Wrapper 固定 `8.11.1`，`gradle/wrapper/gradle-wrapper.jar` 随仓库提交。
+- xray-core 固定到 sun-ray 子模块提交 `ab88e0118fa50497270d08f8e70f8af3d1abc21b`；AAR 作为预构建产物提交，CI 不重新生成。
+- gomobile / gobind 工具固定在 `golang.org/x/mobile v0.0.0-20261117202452-47699113848a`（见 `gobridge/go.mod` 的 `tool` 指令），**不要使用 `@latest`**。
+- 本机 NDK 版本固定 `29.0.14033849`；升级 NDK 必须同步更新本文档并重新生成 AAR。
+- 如果引入 git 仓库依赖且该仓库没有可用的版本 tag，必须用 commit hash 钉住，禁止跟随默认分支。
