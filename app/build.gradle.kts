@@ -61,6 +61,10 @@ android {
     }
 
     packaging {
+        // 压缩 native so（libgojni.so 较大），减小分发 APK 体积。
+        jniLibs {
+            useLegacyPackaging = true
+        }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }

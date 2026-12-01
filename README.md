@@ -1,0 +1,104 @@
+# LightPak
+
+参考 [sun-ray](https://github.com/idealisan/sun-ray) 构建的**原生安卓 VPN 客户端**：Kotlin + Jetpack Compose，UI 使用 [compose-cupertino](https://github.com/RobinPcrd/compose-cupertino) 严格复刻 iOS 风格，网络内核沿用 sun-ray 的做法——**xray-core 以库形式嵌入同一进程**，通过 gomobile 打成 AAR 由 Kotlin 调用，不起子进程。
+
+## 架构
+
+```
+Kotlin 进程
+├─ UI：CupertinoTheme / CupertinoScaffold / CupertinoNavigationBar / section DSL
+├─ ViewModel + StateFlow
+├─ ConfigRepository：filesDir/lightpak.json（字段兼容 sunray.json）
+└─ LightPakVpnService（Android VpnService）
+       │  VpnService.Builder.establish() → TUN fd
+       │  addDisallowedApplication(packageName) 让本进程绕过隧道
+       ▼
+gobridge AAR（Go / gomobile）
+├─ 从 sun-ray 移植：core.go / protocols.go / dns.go / policy*.go /
+│  subscription_shared.go / sharelink.go / tun.go
+├─ os.Setenv("xray.tun.fd", fd) → xray-core proxy/tun（Android 分支）
+└─ serial.DecodeJSONConfig → core.New → instance.Start/Close
+       ▼
+xray-core（预构建 AAR，含 sun-ray 的补丁：geo 资产内存注入 + allowInsecure）
+```
+
+## 功能
+
+- 五个 tab（全局 / 服务器 / 订阅 / 策略 / 日志），信息架构对齐 sun-ray GUI
+- iOS 风格：底部 Tab Bar、iOS Switch、分组列表、Large Title、深色模式、Dynamic Type
+- `VpnService` 接管全局流量；本应用通过 `addDisallowedApplication` 绕过隧道，避免回环
+- 13 种出站协议（vless / vmess / trojan / shadowsocks / socks / http / wireguard / hysteria / masque / freedom / blackhole / dns / loopback），传输层 tcp / ws / grpc / httpupgrade，TLS / REALITY
+- CN / 广告分流、DNS 预设、策略规则、订阅导入、分享链接解析
+- 实时流量统计与内核日志面板
+
+## 构建
+
+要求：JDK 17、Android SDK Platform 36、Android NDK `29.0.14033849`（仅重新生成 AAR 时需要）。
+
+```bash
+./gradlew :app:assembleDebug
+# 输出：app/build/outputs/apk/debug/app-debug.apk
+```
+
+项目**只支持 arm64-v8a**；x86 / armv7 短期不做。
+
+签名 release 构建需要提供四个环境变量（见 [docs/SIGNING.md](docs/SIGNING.md)）：
+
+```bash
+export LP_KEYSTORE_FILE=/path/to/lightpak-release.jks
+export LP_KEYSTORE_PASSWORD=...
+export LP_KEY_ALIAS=lightpak
+export LP_KEY_PASSWORD=...
+./gradlew :app:assembleRelease
+```
+
+## 重新生成 AAR
+
+`app/libs/xray.aar` 是预构建产物，已提交仓库；日常开发无需 Go 工具链。需要重新生成时：
+
+```bash
+./scripts/regenerate-aar.sh
+```
+
+脚本固定了 gomobile 版本、Go 工具链、NDK 与 arm64 单架构。xray-core 来自 sun-ray 的子模块（提交 `ab88e0118fa50497270d08f8e70f8af3d1abc21b`），并应用了 sun-ray 的补丁。
+
+## CI 与发布
+
+`.github/workflows/build.yml`：
+
+- push / PR / 手动触发：跑单测 + 构建 debug APK，上传 artifact
+- 推送 `v*` tag：只构建并上传**签名 release APK**，并创建 GitHub Release 挂载该 APK
+
+发布流程：
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+## 测试
+
+```bash
+./gradlew test
+cd gobridge && go test ./...
+```
+
+debug 构建带一个仅用于 adb 的广播入口，便于无 UI 交互时做端到端验证：
+
+```bash
+adb connect 127.0.0.1:58526
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb shell am broadcast -a com.lightpak.app.action.TEST_CONFIG -n com.lightpak.app/.vpn.DebugStartReceiver
+adb shell am broadcast -a com.lightpak.app.DEBUG_START -n com.lightpak.app/.vpn.DebugStartReceiver
+adb shell ip addr show | grep 10.111
+```
+
+## 依赖版本锁定
+
+所有 Gradle/Maven 依赖均为精确版本，集中在 `gradle/libs.versions.toml`；Gradle Wrapper 固定 `8.11.1`。gomobile / gobind 固定在 `golang.org/x/mobile v0.0.0-20261117202452-47699113848a`（见 `gobridge/go.mod` 的 `tool` 指令）。引入 git 依赖时若无 tag，必须钉 commit hash。详见 `AGENTS.md`。
+
+## 说明
+
+- 配置保存在 app-private `filesDir`，不读写用户真实配置；加载失败保留原文件。
+- 分享链接与订阅内容含明文凭据，请按密码对待。
+- Release keystore 目前是自签名证书，仅用于分发验证；正式分发请替换为你自己的 keystore。
