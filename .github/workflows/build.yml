@@ -28,6 +28,9 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # v3 默认装已废弃的 tools 包，会导致 sdkmanager 退出码 1。
+          packages: 'platform-tools'
 
       - name: Prepare signing keystore
         if: env.LP_KEYSTORE_BASE64 != ''
