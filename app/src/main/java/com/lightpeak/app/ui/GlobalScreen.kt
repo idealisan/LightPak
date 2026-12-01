@@ -65,20 +65,17 @@ fun GlobalScreen(
             )
             labeledRow("上传", formatBytes(vm.upBytes.value))
             labeledRow("下载", formatBytes(vm.downBytes.value))
+            switch(
+                checked = vm.vpnConnected.value,
+                onCheckedChange = { onToggleVpn() },
+                title = { CupertinoText("启用 VPN") },
+            )
         }
 
         if (!configError.isNullOrBlank()) {
             section(title = { CupertinoText("配置错误".sectionTitle()) }) {
                 labeledRow("详情", configError)
             }
-        }
-
-        section {
-            switch(
-                checked = vm.vpnConnected.value,
-                onCheckedChange = { onToggleVpn() },
-                title = { CupertinoText("启用 VPN") },
-            )
         }
 
         section(title = { CupertinoText("路由".sectionTitle()) }) {

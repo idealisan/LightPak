@@ -85,6 +85,7 @@ fun ServerScreen(vm: MainViewModel) {
             servers.firstOrNull { it.id == activeId }?.let { active ->
                 actionRow("编辑当前节点") { startEdit(active) }
                 actionRow("删除当前节点") { vm.removeServer(active.id) }
+                actionRow("测试当前节点延迟") { vm.testLatency(active) }
                 actionRow("复制当前节点分享链接") {
                     clipboard.setText(AnnotatedString(vm.shareServer(active)))
                 }

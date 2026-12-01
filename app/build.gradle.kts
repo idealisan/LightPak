@@ -13,8 +13,8 @@ android {
         applicationId = "com.lightpeak.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.2.0"
+        versionCode = 4
+        versionName = "0.2.1"
 
         // 目前只支持 arm64；x86 / armv7 暂不考虑。
         ndk {

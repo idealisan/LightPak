@@ -69,7 +69,7 @@ export LP_KEY_PASSWORD=...
 - push / PR / 手动触发：跑单测 + 构建 debug APK，上传 artifact
 - 配了签名 secrets 的 push（含 master）/ 手动触发：也会构建**签名 release APK**，用 `apksigner verify` 校验签名后上传 release artifact；不会创建 Release
 - 推送 `v*` tag：先断言 tag 与 `versionName` 一致，只构建并上传**签名 release APK**；由独立的 release job 创建 GitHub Release 挂载该 APK
-- 发布产物命名：`LightPeak-<version>-arm64-v8a.apk`（例如 `LightPeak-0.2.0-arm64-v8a.apk`）
+- 发布产物命名：`LightPeak-<version>-arm64-v8a.apk`（例如 `LightPeak-0.2.1-arm64-v8a.apk`）
 
 发布流程：
 
@@ -108,4 +108,5 @@ adb shell ip addr show | grep 10.111
 
 ## 待办（TODO）
 
+- 补齐桌面客户端的完整节点测速（临时内核代理内测速）、排序、导入/导出配置。
 - 支持**扫描二维码导入服务器与订阅**。目前依赖剪贴板/手动粘贴；二维码路径暂不实现（模拟器上不方便测试，需求也不迫切），后续接入时应复用现有的 `parseShareLink` / `parseSubscription` 解析链，避免重复实现。

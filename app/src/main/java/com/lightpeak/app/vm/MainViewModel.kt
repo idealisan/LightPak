@@ -183,6 +183,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** 移除订阅并清除它导入的节点，避免留下孤儿配置。 */
+    fun testLatency(server: ServerConfig) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = runCatching { Gobridge.testServerLatency(server.address, server.port) }
+            withContext(Dispatchers.Main) {
+                appendLog(
+                    result.fold(
+                        onSuccess = { "节点「${server.name}」TCP 延迟 ${it} ms" },
+                        onFailure = { "延迟测试失败：${it.message}" },
+                    ),
+                )
+            }
+        }
+    }
+
     fun shareServer(server: ServerConfig): String {
         return Gobridge.shareLink(Json.encodeToString(server))
     }
