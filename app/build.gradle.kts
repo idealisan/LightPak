@@ -22,9 +22,27 @@ android {
         }
     }
 
+    signingConfigs {
+        create("release") {
+            val keystorePath = System.getenv("LP_KEYSTORE_FILE")
+            if (!keystorePath.isNullOrBlank()) {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("LP_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("LP_KEY_ALIAS")
+                keyPassword = System.getenv("LP_KEY_PASSWORD")
+                enableV1Signing = true
+                enableV2Signing = true
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            // 没有签名环境变量时仍可构建未签名 APK（本地验证用）。
+            signingConfigs.findByName("release")?.takeIf { it.storeFile != null }?.let {
+                signingConfig = it
+            }
         }
     }
 
