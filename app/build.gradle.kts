@@ -13,8 +13,8 @@ android {
         applicationId = "com.lightpak.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
 
         // 目前只支持 arm64；x86 / armv7 暂不考虑。
         ndk {
@@ -31,7 +31,8 @@ android {
                 storePassword = System.getenv("LP_KEYSTORE_PASSWORD")?.trim()
                 keyAlias = System.getenv("LP_KEY_ALIAS")?.trim()
                 keyPassword = System.getenv("LP_KEY_PASSWORD")?.trim()
-                enableV1Signing = true
+                // minSdk 24，v2 方案已覆盖，无需 v1。
+                enableV1Signing = false
                 enableV2Signing = true
             }
         }
@@ -61,7 +62,7 @@ android {
     }
 
     packaging {
-        // 压缩 native so（libgojni.so 较大），减小分发 APK 体积。
+        // true = 压缩 so、安装时解压到 app-private 目录；libgojni.so 较大，实测 APK 从 72MB 降到 29MB。
         jniLibs {
             useLegacyPackaging = true
         }
@@ -85,7 +86,7 @@ dependencies {
 
     implementation(libs.kotlinx.serialization.json)
 
-    // iOS 风格组件库（活跃 fork，Kotlin 2.2 / Compose 1.8 兼容）
+    // iOS 风格组件库（活跃 fork；POM 声明 Kotlin 2.2.10 / JetBrains Compose 1.9.3，见 libs.versions.toml）
     implementation(libs.cupertino)
 
     // xray-core engine built by gomobile; see gobridge/.

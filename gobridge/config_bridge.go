@@ -8,6 +8,10 @@ package gobridge
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
+
+	"github.com/xtls/xray-core/common/platform"
 )
 
 // appVersion is used in the User-Agent when fetching subscriptions.
@@ -17,19 +21,16 @@ const appVersion = "0.1.0"
 // VpnService, not by a privileged desktop helper.
 var androidMode = true
 
-// physicalInterface is the name of the non-VPN network interface (wlan0,
-// rmnet_data0, ...). Android's xray TUN implementation requires an explicit
-// name to keep its own sockets out of the VPN tunnel.
-var physicalInterface string
-
-// SetPhysicalInterface tells xray which physical interface to bind its own
-// outbound sockets to. Call before Start.
-func SetPhysicalInterface(name string) {
-	physicalInterface = name
-}
-
 // BuildConfig turns an app config JSON into a complete xray-core config.
-func BuildConfig(appConfigJSON string) (string, error) {
+func BuildConfig(appConfigJSON string) (configJSON string, err error) {
+	// This function is bound to JNI. A panic here would unwind through the
+	// JNI boundary and kill the app, so convert it into an error.
+	defer func() {
+		if r := recover(); r != nil {
+			configJSON = ""
+			err = fmt.Errorf("构建配置: %v", r)
+		}
+	}()
 	var cfg appConfig
 	if err := json.Unmarshal([]byte(appConfigJSON), &cfg); err != nil {
 		return "", err
@@ -45,15 +46,34 @@ func BuildConfig(appConfigJSON string) (string, error) {
 	return string(data), nil
 }
 
-// StartWithAppConfig is the one-call entry point used by Kotlin: it installs
-// the TUN fd, builds the xray config from the app config and starts the core.
-func (e *Engine) StartWithAppConfig(appConfigJSON string, tunFd int64) error {
-	if err := e.SetTunFd(tunFd); err != nil {
-		return err
-	}
+// StartWithAppConfig is the one-call entry point used by Kotlin: it builds
+// the xray config from the app config, installs the TUN fd and starts the
+// core. Building first means a bad config never leaves a stale fd behind.
+func (e *Engine) StartWithAppConfig(appConfigJSON string, tunFd int64) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			clearTunFd()
+			err = fmt.Errorf("启动内核: %v", r)
+		}
+	}()
 	configJSON, err := BuildConfig(appConfigJSON)
 	if err != nil {
+		clearTunFd()
 		return err
 	}
-	return e.Start(configJSON)
+	if err := e.SetTunFd(tunFd); err != nil {
+		clearTunFd()
+		return err
+	}
+	if err := e.Start(configJSON); err != nil {
+		clearTunFd()
+		return err
+	}
+	return nil
+}
+
+// clearTunFd removes the descriptor exported for xray-core: a failed start
+// must not leave the process environment pointing at a closed fd.
+func clearTunFd() {
+	_ = os.Unsetenv(platform.TunFdKey)
 }

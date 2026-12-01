@@ -289,13 +289,15 @@ func init() {
 	}
 }
 
-// spec returns the strategy for a protocol name.
-func spec(protocol string) protocolSpec {
+// spec returns the strategy for a protocol name. An unknown protocol is an
+// error, not a panic: callers are reachable from JNI and a panic would cross
+// the boundary and crash the app.
+func spec(protocol string) (protocolSpec, error) {
 	s, ok := protocolRegistry[protocol]
 	if !ok {
-		panic("unregistered protocol: " + protocol)
+		return protocolSpec{}, fmt.Errorf("不支持的协议: %q", protocol)
 	}
-	return s
+	return s, nil
 }
 
 // buildStream renders streamSettings for the chosen transport and security;
@@ -378,7 +380,10 @@ func (c *serverConfig) buildTLSSettings() map[string]any {
 
 // buildOutbound assembles the proxy outbound from the active protocol spec.
 func (c *serverConfig) buildOutbound() (map[string]any, error) {
-	s := spec(c.Protocol)
+	s, err := spec(c.Protocol)
+	if err != nil {
+		return nil, err
+	}
 	o := map[string]any{"tag": "proxy", "protocol": c.Protocol}
 
 	port := 0

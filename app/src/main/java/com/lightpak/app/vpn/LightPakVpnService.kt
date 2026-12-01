@@ -47,21 +47,33 @@ class LightPakVpnService : VpnService() {
 
     private fun startVpn() {
         val json = Json { encodeDefaults = true }
-        val appConfigJson = json.encodeToString(ConfigRepository(this).load())
+        val appConfig = ConfigRepository(this).load()
+        val appConfigJson = json.encodeToString(appConfig)
 
-        val pfd = Builder()
+        val builder = Builder()
             .setSession("LightPak")
             .setMtu(1500)
             .addAddress("10.111.222.2", 30)
             .addRoute("0.0.0.0", 0)
             .addRoute("::", 0)
-            .addDnsServer("1.1.1.1")
-            .addDnsServer("1.0.0.1")
             // Android VPN API: exclude our own process from the tunnel so
             // xray's outbound sockets never loop back through TUN and we
             // do not need netlink/interface binding tricks.
             .addDisallowedApplication(packageName)
-            .establish()
+
+        // 按用户 DNS 预设设置：system 不添加自定义 DNS，沿用系统默认。
+        when (appConfig.global.dnsPreset) {
+            "ali" -> {
+                builder.addDnsServer("223.5.5.5")
+                builder.addDnsServer("223.6.6.6")
+            }
+            "cf" -> {
+                builder.addDnsServer("1.1.1.1")
+                builder.addDnsServer("1.0.0.1")
+            }
+        }
+
+        val pfd = builder.establish()
             ?: throw IllegalStateException("未获得 VPN 权限")
 
         // xray duplicates the descriptor during Start; the original must be
@@ -81,6 +93,8 @@ class LightPakVpnService : VpnService() {
     private fun stopVpn() {
         XrayController.stop()
         VpnState.connected.value = false
+        VpnState.uplink.value = 0L
+        VpnState.downlink.value = 0L
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }

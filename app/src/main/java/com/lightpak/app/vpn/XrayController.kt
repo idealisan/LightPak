@@ -1,8 +1,9 @@
 package com.lightpak.app.vpn
 
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import gobridge.Engine
-import gobridge.Gobridge
 
 /**
  * Kotlin façade over the gomobile AAR. All JNI calls happen here so the rest
@@ -10,13 +11,10 @@ import gobridge.Gobridge
  */
 object XrayController {
     private var engine: Engine? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
 
-    /** Receives xray log lines; the caller must hop to the UI thread. */
+    /** Receives xray log lines; always invoked on the main thread. */
     var onLog: ((String) -> Unit)? = null
-
-    fun setPhysicalInterface(name: String) {
-        Gobridge.setPhysicalInterface(name)
-    }
 
     @Synchronized
     fun start(appConfigJson: String, tunFd: Int) {
@@ -44,6 +42,7 @@ object XrayController {
 
     fun emit(line: String) {
         Log.i("XrayBridge", line)
-        onLog?.invoke(line)
+        // JNI 回调发生在 Go 线程，写 Compose 可变状态必须切回主线程。
+        mainHandler.post { onLog?.invoke(line) }
     }
 }

@@ -26,12 +26,13 @@
 
 - 如果项目远程是 GitHub，每个小变更尽快 commit 并 push，避免丢失和大量变更堆积。
 - 提交信息参考当前仓库最近 10 条提交的风格（`feat:` / `fix:` / `chore:` / `docs:`）；**绝不添加 `Co-authored-by` trailer**。
-- 如果项目有 GitHub Actions workflow，完成一个功能后发布 Release 以触发 CI 构建。
+- 如果项目有 GitHub Actions workflow，完成一个功能后发布 Release 以触发 CI 构建。Release 只由 `v*` tag 触发的独立 release job 创建；build job 的 token 只有 `contents: read`，写权限只在 release job 上授予。
+- tag 推送前 CI 会断言 `v${versionName} == github.ref_name`，上传/发布前用 `apksigner verify` 校验签名，失败即中止。
 
 ## 配置与数据安全
 
 - 绝不读写用户的真实配置；Android 配置只保存在 app-private 的 `filesDir` 下，测试使用独立临时目录。
-- 加载失败时保留原文件，不自动备份、不覆盖；不做 `.bak` 备份机制。
+- 加载失败时保留原文件，不自动备份、不覆盖；不做 `.bak` 备份机制。`ConfigRepository` 用 `persistBlocked` 在解析/读取失败后拒绝后续 `save()`，防止覆盖原文件。
 - 分享链接与订阅内容含明文凭据，按密码对待。
 
 ## UI 硬规则：严格复刻 iOS 风格
@@ -57,5 +58,6 @@
 - Gradle Wrapper 固定 `8.11.1`，`gradle/wrapper/gradle-wrapper.jar` 随仓库提交。
 - xray-core 固定到 sun-ray 子模块提交 `ab88e0118fa50497270d08f8e70f8af3d1abc21b`；AAR 作为预构建产物提交，CI 不重新生成。
 - gomobile / gobind 工具固定在 `golang.org/x/mobile v0.0.0-20261117202452-47699113848a`（见 `gobridge/go.mod` 的 `tool` 指令），**不要使用 `@latest`**。
-- 本机 NDK 版本固定 `29.0.14033849`；升级 NDK 必须同步更新本文档并重新生成 AAR。
+- 本机 NDK 版本固定 `29.0.14033849`；升级 NDK 必须同步更新本文档并重新生成 AAR。`scripts/regenerate-aar.sh` 导出 `ANDROID_NDK_HOME` 并断言目录存在；固定版本的 `gomobile init` 不支持 `-ndk` 参数，靠该环境变量定位 NDK。
+- Kotlin / Compose BOM 版本须与 cupertino 3.3.1 的 POM 对齐：Kotlin `2.2.10`；JetBrains Compose `1.9.3` 在 Android 上映射到 androidx.compose `1.9.4`，因此 BOM 固定 `2025.10.01`（即 1.9.4），避免解析时版本漂移。
 - 如果引入 git 仓库依赖且该仓库没有可用的版本 tag，必须用 commit hash 钉住，禁止跟随默认分支。

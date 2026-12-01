@@ -1,4 +1,3 @@
-
 package gobridge
 
 // subscription_shared.go holds subscription fetching, link parsing and node
@@ -7,6 +6,7 @@ package gobridge
 // the GUI stays authoritative. The headless CLI does not compile this file.
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -93,8 +93,11 @@ func nodeKey(s serverConfig) string {
 func fetchSubscriptionNodes(sub subscriptionConfig) ([]serverConfig, error) {
 	rawURL := strings.TrimSpace(sub.URL)
 	u, err := url.Parse(rawURL)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+	if err != nil {
 		return nil, errors.New("订阅地址无效")
+	}
+	if err := validateSubscriptionURL(u); err != nil {
+		return nil, err
 	}
 	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
 	if err != nil {
@@ -102,7 +105,23 @@ func fetchSubscriptionNodes(sub subscriptionConfig) ([]serverConfig, error) {
 	}
 	req.Header.Set("User-Agent", "SunRay/"+appVersion)
 	req.Header.Set("Accept", "*/*")
-	client := &http.Client{Timeout: subscriptionTimeout}
+	transport := &http.Transport{
+		DialContext: (&restrictedSubscriptionDialer{
+			base: &net.Dialer{Timeout: subscriptionTimeout},
+		}).DialContext,
+		TLSHandshakeTimeout: subscriptionTimeout,
+	}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{
+		Timeout:   subscriptionTimeout,
+		Transport: transport,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return errors.New("订阅重定向次数过多")
+			}
+			return validateSubscriptionURL(req.URL)
+		},
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
@@ -119,6 +138,94 @@ func fetchSubscriptionNodes(sub subscriptionConfig) ([]serverConfig, error) {
 		return nil, errors.New("订阅内容超过 10 MB")
 	}
 	return parseSubscriptionBody(body)
+}
+
+// validateSubscriptionURL rejects anything but an https URL with a public
+// host. Redirects pass through the same check, and the dialer below checks
+// the actual IP at connect time.
+func validateSubscriptionURL(u *url.URL) error {
+	if u.Scheme != "https" || u.Host == "" {
+		return errors.New("订阅地址无效：仅支持 https")
+	}
+	host := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(u.Hostname()), "."))
+	if host == "" || host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return errors.New("订阅地址不能指向本机")
+	}
+	if ip := net.ParseIP(host); ip != nil && !isPublicSubscriptionIP(ip) {
+		return fmt.Errorf("订阅地址不能指向非公网地址: %s", host)
+	}
+	return nil
+}
+
+// restrictedSubscriptionDialer resolves the host itself and refuses private
+// addresses. Checking at dial time rather than only when parsing the URL
+// also defeats DNS rebinding between validation and connection.
+type restrictedSubscriptionDialer struct {
+	base *net.Dialer
+}
+
+func (d *restrictedSubscriptionDialer) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		if !isPublicSubscriptionIP(ip) {
+			return nil, fmt.Errorf("订阅地址指向非公网地址: %s", host)
+		}
+		return d.base.DialContext(ctx, network, addr)
+	}
+	addrs, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	if err != nil {
+		return nil, fmt.Errorf("订阅地址解析失败: %w", err)
+	}
+	if len(addrs) == 0 {
+		return nil, errors.New("订阅地址无法解析")
+	}
+	var lastErr error
+	for _, a := range addrs {
+		if !isPublicSubscriptionIP(a.IP) {
+			return nil, fmt.Errorf("订阅地址解析到非公网地址: %s", a.IP)
+		}
+		conn, dialErr := d.base.DialContext(ctx, network, net.JoinHostPort(a.IP.String(), port))
+		if dialErr == nil {
+			return conn, nil
+		}
+		lastErr = dialErr
+	}
+	if lastErr != nil {
+		return nil, lastErr
+	}
+	return nil, errors.New("订阅地址无法连接")
+}
+
+// subscriptionBlockedCIDRs reuses the core's special-purpose range list so
+// subscription fetches and proxy routing reject the same addresses.
+var subscriptionBlockedCIDRs = func() []*net.IPNet {
+	nets := make([]*net.IPNet, 0, len(privateSpecialCIDRs))
+	for _, s := range privateSpecialCIDRs {
+		if _, n, err := net.ParseCIDR(s); err == nil {
+			nets = append(nets, n)
+		}
+	}
+	return nets
+}()
+
+func isPublicSubscriptionIP(ip net.IP) bool {
+	if ip == nil || ip.To16() == nil {
+		return false
+	}
+	if !ip.IsGlobalUnicast() || ip.IsUnspecified() || ip.IsLoopback() ||
+		ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
+		ip.IsInterfaceLocalMulticast() || ip.IsMulticast() {
+		return false
+	}
+	for _, n := range subscriptionBlockedCIDRs {
+		if n.Contains(ip) {
+			return false
+		}
+	}
+	return true
 }
 
 func parseSubscriptionBody(body []byte) ([]serverConfig, error) {

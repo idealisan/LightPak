@@ -33,6 +33,7 @@ fun PolicyScreen(vm: MainViewModel) {
 
     var editingIndex by remember { mutableStateOf(-1) }
     var draft by remember { mutableStateOf(PolicyConfig()) }
+    var formError by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(modifier = Modifier.fillMaxSize()) {
         item {
@@ -46,6 +47,7 @@ fun PolicyScreen(vm: MainViewModel) {
             CupertinoButton(
                 onClick = {
                     draft = PolicyConfig()
+                    formError = null
                     editingIndex = -2
                 },
                 colors = CupertinoButtonDefaults.filledButtonColors(),
@@ -58,18 +60,33 @@ fun PolicyScreen(vm: MainViewModel) {
         if (editingIndex == -2) {
             section(title = { CupertinoText("新增规则".sectionTitle()) }) {
                 ruleFields(draft) { draft = it }
+                formError?.let { message ->
+                    item {
+                        CupertinoText(
+                            text = message,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                        )
+                    }
+                }
                 item {
                     CupertinoButton(
                         onClick = {
-                            if (draft.value.isNotBlank()) vm.addPolicy(draft)
-                            editingIndex = -1
+                            val error = validatePolicy(draft)
+                            formError = error
+                            if (error == null) {
+                                vm.addPolicy(draft)
+                                editingIndex = -1
+                            }
                         },
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                     ) {
                         CupertinoText("保存规则")
                     }
                     CupertinoButton(
-                        onClick = { editingIndex = -1 },
+                        onClick = {
+                            editingIndex = -1
+                            formError = null
+                        },
                         colors = CupertinoButtonDefaults.plainButtonColors(),
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
                     ) {
@@ -78,20 +95,36 @@ fun PolicyScreen(vm: MainViewModel) {
                 }
             }
         } else if (editingIndex in policies.indices) {
+            val index = editingIndex
             section(title = { CupertinoText("编辑规则".sectionTitle()) }) {
                 ruleFields(draft) { draft = it }
+                formError?.let { message ->
+                    item {
+                        CupertinoText(
+                            text = message,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                        )
+                    }
+                }
                 item {
                     CupertinoButton(
                         onClick = {
-                            vm.updatePolicy(editingIndex, draft)
-                            editingIndex = -1
+                            val error = validatePolicy(draft)
+                            formError = error
+                            if (error == null) {
+                                vm.updatePolicy(index, draft)
+                                editingIndex = -1
+                            }
                         },
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                     ) {
                         CupertinoText("保存修改")
                     }
                     CupertinoButton(
-                        onClick = { editingIndex = -1 },
+                        onClick = {
+                            editingIndex = -1
+                            formError = null
+                        },
                         colors = CupertinoButtonDefaults.plainButtonColors(),
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
                     ) {
@@ -109,40 +142,46 @@ fun PolicyScreen(vm: MainViewModel) {
                     link(
                         onClick = {
                             draft = policy
+                            formError = null
                             editingIndex = index
                         },
                         title = { CupertinoText(policy.value.ifBlank { "未命名规则" }) },
                         caption = { CupertinoText("${policy.type.uppercase()} · ${policy.action.uppercase()}") },
                     )
+                    item {
+                        CupertinoButton(
+                            onClick = {
+                                vm.removePolicy(index)
+                                if (editingIndex >= index) editingIndex = -1
+                                formError = null
+                            },
+                            colors = CupertinoButtonDefaults.plainButtonColors(),
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
+                        ) {
+                            CupertinoText("删除第 ${index + 1} 条规则")
+                        }
+                    }
                 }
-            }
-        }
-        item {
-            CupertinoButton(
-                onClick = {
-                    if (policies.isNotEmpty()) vm.removePolicy(policies.lastIndex)
-                },
-                colors = CupertinoButtonDefaults.plainButtonColors(),
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-            ) {
-                CupertinoText("删除最后一条规则")
             }
         }
     }
 }
+
+private fun validatePolicy(policy: PolicyConfig): String? =
+    if (policy.value.isBlank()) "规则值不能为空" else null
 
 @OptIn(ExperimentalCupertinoApi::class)
 private fun LazySectionScope.ruleFields(
     draft: PolicyConfig,
     onChange: (PolicyConfig) -> Unit,
 ) {
-    field("类型 (domain/ip)", draft.type) { onChange(draft.copy(type = it.trim())) }
-    field("值 (域名 / IP / CIDR)", draft.value) { onChange(draft.copy(value = it.trim())) }
-    field("动作 (direct/proxy/block)", draft.action) { onChange(draft.copy(action = it.trim())) }
+    policyField("类型 (domain/ip)", draft.type) { onChange(draft.copy(type = it.trim())) }
+    policyField("值 (域名 / IP / CIDR)", draft.value) { onChange(draft.copy(value = it.trim())) }
+    policyField("动作 (direct/proxy/block)", draft.action) { onChange(draft.copy(action = it.trim())) }
 }
 
 @OptIn(ExperimentalCupertinoApi::class)
-private fun LazySectionScope.field(
+private fun LazySectionScope.policyField(
     label: String,
     value: String,
     onChange: (String) -> Unit,

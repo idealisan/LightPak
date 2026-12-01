@@ -21,16 +21,21 @@ class ConfigRepository(private val context: Context) {
     var lastError: String? = null
         private set
 
+    /** 解析或读取失败时置位：此后任何 save() 都必须拒绝写盘，避免覆盖原文件。 */
+    private var persistBlocked = false
+
     fun load(): AppConfig {
         lastError = null
+        persistBlocked = false
         if (!file.exists()) return defaultConfig()
         val loaded = try {
             json.decodeFromString<AppConfig>(file.readText())
         } catch (e: SerializationException) {
-            // Never overwrite a file we could not parse. Let the UI explain.
+            persistBlocked = true
             lastError = "配置解析失败，原文件已保留：${e.message}"
             return defaultConfig()
         } catch (e: Exception) {
+            persistBlocked = true
             lastError = "配置读取失败，原文件已保留：${e.message}"
             return defaultConfig()
         }
@@ -59,6 +64,10 @@ class ConfigRepository(private val context: Context) {
     }
 
     fun save(config: AppConfig): Boolean {
+        if (persistBlocked) {
+            // 原文件不可解析；lastError 已由 load() 填好，绝不覆盖用户数据。
+            return false
+        }
         return try {
             val tmp = File(context.filesDir, "lightpak.json.tmp")
             tmp.writeText(json.encodeToString(config))

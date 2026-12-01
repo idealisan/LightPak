@@ -38,9 +38,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val upBytes = mutableStateOf(0L)
     val downBytes = mutableStateOf(0L)
     val logs = mutableStateListOf<String>()
-    val configError = mutableStateOf(repository.lastError)
+    val configError = mutableStateOf<String?>(null)
 
     init {
+        // 构造时 load() 已执行，把可能的解析/读取错误交给 UI。
+        configError.value = repository.lastError
         viewModelScope.launch {
             VpnState.connected.collect { vpnConnected.value = it }
         }
@@ -64,10 +66,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun updateGlobal(block: (GlobalConfig) -> GlobalConfig) {
-        val next = _config.value.copy(global = block(_config.value.global))
+    /** 统一落盘入口：更新内存状态、检查返回值，并让 configError 反映最后一次结果。 */
+    private fun saveConfig(next: AppConfig) {
         _config.value = next
-        repository.save(next)
+        val ok = repository.save(next)
+        configError.value = repository.lastError
+        if (!ok) {
+            appendLog(repository.lastError ?: "配置保存失败")
+        }
+    }
+
+    fun updateGlobal(block: (GlobalConfig) -> GlobalConfig) {
+        saveConfig(_config.value.copy(global = block(_config.value.global)))
     }
 
     fun addPolicy(policy: PolicyConfig) {
@@ -85,32 +95,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun addServer(server: ServerConfig = defaultServer()) {
-        val next = _config.value.copy(servers = _config.value.servers + server)
-        _config.value = next
-        repository.save(next)
+        saveConfig(_config.value.copy(servers = _config.value.servers + server))
     }
 
     fun removeServer(id: String) {
-        val next = _config.value.copy(
-            servers = _config.value.servers.filterNot { it.id == id },
-            activeId = if (_config.value.activeId == id) "" else _config.value.activeId,
+        saveConfig(
+            _config.value.copy(
+                servers = _config.value.servers.filterNot { it.id == id },
+                activeId = if (_config.value.activeId == id) "" else _config.value.activeId,
+            ),
         )
-        _config.value = next
-        repository.save(next)
     }
 
     fun updateServer(server: ServerConfig) {
-        val next = _config.value.copy(
-            servers = _config.value.servers.map { if (it.id == server.id) server else it },
+        saveConfig(
+            _config.value.copy(
+                servers = _config.value.servers.map { if (it.id == server.id) server else it },
+            ),
         )
-        _config.value = next
-        repository.save(next)
     }
 
     fun setActive(id: String) {
-        val next = _config.value.copy(activeId = id)
-        _config.value = next
-        repository.save(next)
+        saveConfig(_config.value.copy(activeId = id))
     }
 
     fun appendLog(line: String) {
@@ -123,49 +129,114 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val parser = Json { ignoreUnknownKeys = true }
         val imported = try {
             parser.decodeFromString<List<ServerConfig>>(Gobridge.parseSubscription(text))
-        } catch (_: Exception) {
-            listOf(parser.decodeFromString<ServerConfig>(Gobridge.parseShareLink(text.trim())))
+        } catch (e: Exception) {
+            try {
+                listOf(parser.decodeFromString<ServerConfig>(Gobridge.parseShareLink(text.trim())))
+            } catch (e2: Exception) {
+                // 两种解析都失败：绝不把异常抛到 Compose 的 onClick。
+                appendLog("导入失败：${e2.message ?: e.message ?: "无法识别的内容"}")
+                return 0
+            }
         }
-        val next = _config.value.copy(servers = _config.value.servers + imported)
-        _config.value = next
-        repository.save(next)
-        appendLog("导入 ${imported.size} 个节点")
-        return imported.size
+        // Go 侧会补 id，Kotlin 侧兜底，避免空 id 节点落盘。
+        val normalized = imported.map { if (it.id.isBlank()) it.copy(id = newId()) else it }
+        saveConfig(_config.value.copy(servers = _config.value.servers + normalized))
+        appendLog("导入 ${normalized.size} 个节点")
+        return normalized.size
     }
 
     fun addSubscription(name: String, url: String) {
         val sub = SubscriptionConfig(id = newId(), name = name, url = url)
-        val next = _config.value.copy(subscriptions = _config.value.subscriptions + sub)
-        _config.value = next
-        repository.save(next)
+        saveConfig(_config.value.copy(subscriptions = _config.value.subscriptions + sub))
+    }
+
+    /** 移除订阅并清除它导入的节点，避免留下孤儿配置。 */
+    fun removeSubscription(id: String) {
+        val current = _config.value
+        saveConfig(
+            current.copy(
+                subscriptions = current.subscriptions.filterNot { it.id == id },
+                servers = current.servers.filterNot { it.subscriptionId == id },
+            ),
+        )
+    }
+
+    /** 编辑订阅名称与地址。 */
+    fun updateSubscriptionInfo(id: String, name: String, url: String) {
+        val current = _config.value
+        saveConfig(
+            current.copy(
+                subscriptions = current.subscriptions.map {
+                    if (it.id == id) it.copy(name = name, url = url) else it
+                },
+            ),
+        )
     }
 
     /** Refresh one subscription; parsing happens on the IO thread. */
     fun updateSubscription(id: String) {
         viewModelScope.launch(Dispatchers.IO) {
             val sub = _config.value.subscriptions.firstOrNull { it.id == id } ?: return@launch
+            val parser = Json { ignoreUnknownKeys = true }
+            val incoming: List<ServerConfig>
             try {
-                val parser = Json { ignoreUnknownKeys = true }
-                val incoming = parser.decodeFromString<List<ServerConfig>>(
+                incoming = parser.decodeFromString<List<ServerConfig>>(
                     Gobridge.fetchSubscription(sub.url, sub.name),
-                ).map { it.copy(subscriptionId = sub.id) }
-                val kept = _config.value.servers.filterNot { it.subscriptionId == sub.id }
-                val next = _config.value.copy(
-                    servers = kept + incoming,
-                    subscriptions = _config.value.subscriptions.map {
-                        if (it.id == id) it.copy(updatedAt = System.currentTimeMillis(), serverCount = incoming.size, lastError = "")
-                        else it
-                    },
-                )
-                withContext(Dispatchers.Main) {
-                    _config.value = next
-                    repository.save(next)
-                    appendLog("订阅「${sub.name}」更新 ${incoming.size} 个节点")
+                ).map { node ->
+                    node.copy(
+                        id = if (node.id.isBlank()) newId() else node.id,
+                        subscriptionId = sub.id,
+                    )
                 }
             } catch (e: Exception) {
-                withContext(Dispatchers.Main) { appendLog("订阅更新失败：${e.message}") }
+                val safeUrl = sanitizeUrl(sub.url)
+                val raw = e.message ?: "未知错误"
+                val detail = if (sub.url.isNotBlank()) raw.replace(sub.url, safeUrl) else raw
+                val message = "订阅「${sub.name}」更新失败：$detail（$safeUrl）"
+                withContext(Dispatchers.Main) {
+                    // 错误写回订阅本身，UI 可见；用当前快照合并，避免覆盖并发修改。
+                    val current = _config.value
+                    saveConfig(
+                        current.copy(
+                            subscriptions = current.subscriptions.map {
+                                if (it.id == id) it.copy(lastError = message) else it
+                            },
+                        ),
+                    )
+                    appendLog("订阅更新失败：$message")
+                }
+                return@launch
+            }
+            withContext(Dispatchers.Main) {
+                val current = _config.value
+                val kept = current.servers.filterNot { it.subscriptionId == id }
+                saveConfig(
+                    current.copy(
+                        servers = kept + incoming,
+                        subscriptions = current.subscriptions.map {
+                            if (it.id == id) {
+                                it.copy(
+                                    updatedAt = System.currentTimeMillis(),
+                                    serverCount = incoming.size,
+                                    lastError = "",
+                                )
+                            } else it
+                        },
+                    ),
+                )
+                appendLog("订阅「${sub.name}」更新 ${incoming.size} 个节点")
             }
         }
+    }
+
+    /** 只保留 scheme://host，去掉 userinfo、query 与 fragment。 */
+    private fun sanitizeUrl(url: String): String = try {
+        val uri = java.net.URI(url)
+        val scheme = uri.scheme
+        val host = uri.host
+        if (scheme != null && host != null) "$scheme://$host" else "(无效订阅地址)"
+    } catch (e: Exception) {
+        "(无效订阅地址)"
     }
 
     fun clearLogs() {

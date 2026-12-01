@@ -26,6 +26,7 @@ fun GlobalScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
     val config by vm.config.collectAsState()
     val global = config.global
     val error by VpnState.lastError.collectAsState()
+    val configError = vm.configError.value
     LazyColumn(modifier = Modifier.fillMaxSize()) {
         item {
             CupertinoText(
@@ -50,6 +51,17 @@ fun GlobalScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
                 onCheckedChange = { onToggleVpn() },
                 title = { CupertinoText("启用 VPN") },
             )
+        }
+
+        if (!configError.isNullOrBlank()) {
+            section(title = { CupertinoText("配置错误".sectionTitle()) }) {
+                item {
+                    CupertinoText(
+                        text = configError,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                    )
+                }
+            }
         }
 
         section(title = { CupertinoText("实时流量".sectionTitle()) }) {

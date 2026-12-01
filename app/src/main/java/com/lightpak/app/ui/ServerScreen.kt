@@ -12,8 +12,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.lightpak.app.data.ServerConfig
+import com.lightpak.app.data.defaultServer
 import com.lightpak.app.data.newId
 import com.lightpak.app.vm.MainViewModel
 import io.github.robinpcrd.cupertino.CupertinoButton
@@ -39,7 +42,9 @@ fun ServerScreen(vm: MainViewModel) {
     val clipboard = LocalClipboardManager.current
 
     var editing by remember { mutableStateOf(false) }
+    var editingId by remember { mutableStateOf<String?>(null) }
     var draft by remember { mutableStateOf(ServerConfig(id = newId())) }
+    var formError by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(modifier = Modifier.fillMaxSize()) {
         item {
@@ -52,7 +57,9 @@ fun ServerScreen(vm: MainViewModel) {
         item {
             CupertinoButton(
                 onClick = {
-                    draft = ServerConfig(id = newId(), name = "", protocol = "vless", port = "443")
+                    draft = defaultServer()
+                    editingId = null
+                    formError = null
                     editing = true
                 },
                 colors = CupertinoButtonDefaults.filledButtonColors(),
@@ -71,6 +78,20 @@ fun ServerScreen(vm: MainViewModel) {
             ) {
                 CupertinoText("从剪贴板导入节点 / 分享链接")
             }
+            CupertinoButton(
+                onClick = {
+                    servers.firstOrNull { it.id == activeId }?.let { current ->
+                        draft = current
+                        editingId = current.id
+                        formError = null
+                        editing = true
+                    }
+                },
+                colors = CupertinoButtonDefaults.plainButtonColors(),
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+            ) {
+                CupertinoText("编辑当前节点")
+            }
         }
 
         if (editing) {
@@ -81,26 +102,47 @@ fun ServerScreen(vm: MainViewModel) {
                 }
                 field("地址", draft.address) { draft = draft.copy(address = it.trim()) }
                 field("端口", draft.port) { draft = draft.copy(port = it.trim()) }
-                field("UUID / 密码", draft.secret) { draft = draft.copy(secret = it.trim()) }
+                field("UUID / 密码", draft.secret, sensitive = true) {
+                    draft = draft.copy(secret = it.trim())
+                }
                 field("传输 (tcp/ws/grpc)", draft.network) { draft = draft.copy(network = it.trim()) }
                 field("安全 (none/tls/reality)", draft.security) {
                     draft = draft.copy(security = it.trim())
                 }
+                formError?.let { message ->
+                    item {
+                        CupertinoText(
+                            text = message,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                        )
+                    }
+                }
                 item {
                     CupertinoButton(
                         onClick = {
-                            if (draft.name.isBlank() && draft.address.isBlank()) {
-                                draft = draft.copy(name = "未命名节点", protocol = "freedom")
+                            val error = validateServer(draft)
+                            formError = error
+                            if (error == null) {
+                                val toSave = if (draft.name.isBlank()) {
+                                    draft.copy(name = "未命名节点")
+                                } else {
+                                    draft
+                                }
+                                if (editingId == null) vm.addServer(toSave) else vm.updateServer(toSave)
+                                editing = false
+                                editingId = null
                             }
-                            vm.addServer(draft)
-                            editing = false
                         },
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                     ) {
-                        CupertinoText("保存服务器")
+                        CupertinoText(if (editingId == null) "保存服务器" else "保存修改")
                     }
                     CupertinoButton(
-                        onClick = { editing = false },
+                        onClick = {
+                            editing = false
+                            editingId = null
+                            formError = null
+                        },
                         colors = CupertinoButtonDefaults.plainButtonColors(),
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
                     ) {
@@ -148,10 +190,22 @@ fun ServerScreen(vm: MainViewModel) {
     }
 }
 
+private fun validateServer(draft: ServerConfig): String? {
+    if (!draft.protocol.equals("freedom", ignoreCase = true) && draft.address.isBlank()) {
+        return "非 freedom 协议必须填写地址"
+    }
+    val port = draft.port.trim().toIntOrNull()
+    if (port == null || port !in 1..65535) {
+        return "端口必须是 1-65535 的数字"
+    }
+    return null
+}
+
 @OptIn(ExperimentalCupertinoApi::class)
 private fun LazySectionScope.field(
     label: String,
     value: String,
+    sensitive: Boolean = false,
     onChange: (String) -> Unit,
 ) {
     item {
@@ -160,6 +214,11 @@ private fun LazySectionScope.field(
             onValueChange = onChange,
             placeholder = { CupertinoText(label) },
             singleLine = true,
+            visualTransformation = if (sensitive) {
+                PasswordVisualTransformation()
+            } else {
+                VisualTransformation.None
+            },
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 6.dp),

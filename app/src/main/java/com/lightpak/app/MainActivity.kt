@@ -45,8 +45,11 @@ class MainActivity : ComponentActivity() {
 
     private fun toggleVpn() {
         if (VpnState.connected.value) {
-            stopService(Intent(this, LightPakVpnService::class.java))
-            VpnState.connected.value = false
+            // 显式 STOP action，交给服务的 onStartCommand 统一收尾并复位状态。
+            val intent = Intent(this, LightPakVpnService::class.java).apply {
+                action = LightPakVpnService.ACTION_STOP
+            }
+            startService(intent)
             vm.appendLog("VPN 已断开")
             return
         }
