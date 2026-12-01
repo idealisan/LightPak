@@ -69,20 +69,20 @@ export LP_KEY_PASSWORD=...
 - push / PR / 手动触发：跑单测 + 构建 debug APK，上传 artifact
 - 配了签名 secrets 的 push（含 master）/ 手动触发：也会构建**签名 release APK**，用 `apksigner verify` 校验签名后上传 release artifact；不会创建 Release
 - 推送 `v*` tag：先断言 tag 与 `versionName` 一致，只构建并上传**签名 release APK**；由独立的 release job 创建 GitHub Release 挂载该 APK
-- 发布产物命名：`LightPeak-<version>-arm64-v8a.apk`（例如 `LightPeak-0.2.1-arm64-v8a.apk`）
+- 发布产物命名：`LightPeak-<version>-arm64-v8a.apk`（例如 `LightPeak-0.2.2-arm64-v8a.apk`）
 
 发布流程：
 
 ```bash
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.2.2
+git push origin v0.2.2
 ```
 
 ## 测试
 
 ```bash
 ./gradlew test
-cd gobridge && go test ./...
+cd gobridge && go test ./...   # 当前 JVM 单测为空，Go 侧有配置生成/安全回归测试
 ```
 
 debug 构建带一个仅用于 adb 的广播入口，便于无 UI 交互时做端到端验证：
@@ -101,7 +101,7 @@ adb shell ip addr show | grep 10.111
 
 ## 说明
 
-- VPN 服务必须以前台服务运行，系统状态栏会有一条常驻通知；应用**不请求通知权限**。Android 13+ 未授予通知权限时，该前台服务通知不会出现在通知抽屉，仅在任务管理器（最近使用的应用）中可见，但**不影响 VPN 建立与工作**。
+- VPN 服务必须以前台服务运行，系统状态栏会有一条常驻通知；应用**仅在开启“状态栏速度通知”时按需申请通知权限**；未开启时不请求。连接建立后通知才显示实时网速。
 - 配置保存在 app-private `filesDir`，不读写用户真实配置；加载失败时由 `ConfigRepository` 的 `persistBlocked` 拒绝后续写盘，原文件保持不变。
 - 分享链接与订阅内容含明文凭据，请按密码对待。
 - Release keystore 目前是自签名证书，仅用于分发验证；正式分发请替换为你自己的 keystore。

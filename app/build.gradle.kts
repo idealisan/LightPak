@@ -13,8 +13,8 @@ android {
         applicationId = "com.lightpeak.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.2.1"
+        versionCode = 5
+        versionName = "0.2.2"
 
         // 目前只支持 arm64；x86 / armv7 暂不考虑。
         ndk {
@@ -59,6 +59,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {
@@ -88,9 +89,12 @@ dependencies {
 
     // iOS 风格组件库（活跃 fork；POM 声明 Kotlin 2.2.10 / JetBrains Compose 1.9.3，见 libs.versions.toml）
     implementation(libs.cupertino)
+    implementation(libs.haze)
 
     // xray-core engine built by gomobile; see gobridge/.
     implementation(files("libs/xray.aar"))
 
     testImplementation(libs.junit)
 }
+
+

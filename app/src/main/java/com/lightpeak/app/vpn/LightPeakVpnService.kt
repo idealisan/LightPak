@@ -5,12 +5,14 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
+import android.net.TrafficStats
 import android.net.VpnService
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import java.util.Locale
 import androidx.core.app.NotificationCompat
 import com.lightpeak.app.MainActivity
 import com.lightpeak.app.R
@@ -30,24 +32,35 @@ class LightPeakVpnService : VpnService() {
 
     private val speedHandler = Handler(Looper.getMainLooper())
     private var speedEnabled = false
-    private var lastUp = 0L
-    private var lastDown = 0L
+    private var useTrafficStats = false
+    private var upWindow = SpeedWindow()
+    private var downWindow = SpeedWindow()
     private var tunPfd: ParcelFileDescriptor? = null
     private var stopping = false
 
     private val speedRunnable = object : Runnable {
         override fun run() {
             if (!speedEnabled) return
-            val up = XrayController.uplink()
-            val down = XrayController.downlink()
-            val upSpeed = (up - lastUp).coerceAtLeast(0)
-            val downSpeed = (down - lastDown).coerceAtLeast(0)
-            lastUp = up
-            lastDown = down
+            val up: Long
+            val down: Long
+            if (useTrafficStats) {
+                val tx = TrafficStats.getTotalTxBytes()
+                val rx = TrafficStats.getTotalRxBytes()
+                up = if (tx > 0) tx else 0
+                down = if (rx > 0) rx else 0
+            } else {
+                up = XrayController.uplink()
+                down = XrayController.downlink()
+            }
+            val upSpeed = upWindow.add(up)
+            val downSpeed = downWindow.add(down)
             val text = "↑ ${formatSpeed(upSpeed)}   ↓ ${formatSpeed(downSpeed)}"
-            getSystemService(NotificationManager::class.java)
-                .notify(FOREGROUND_ID, buildNotification(text))
-            speedHandler.postDelayed(this, 1000)
+            try {
+                getSystemService(NotificationManager::class.java)
+                    .notify(FOREGROUND_ID, buildNotification(text))
+            } finally {
+                speedHandler.postDelayed(this, 1000)
+            }
         }
     }
 
@@ -81,7 +94,8 @@ class LightPeakVpnService : VpnService() {
         val config = ConfigRepository(this).load()
         val wantVpn = config.global.tunEnabled
         val wantProxy = config.global.proxyEnabled
-        if (!wantVpn && !wantProxy) {
+        val wantSpeed = config.global.speedNotification
+        if (!wantVpn && !wantProxy && !wantSpeed) {
             stopAll()
             return
         }
@@ -116,7 +130,10 @@ class LightPeakVpnService : VpnService() {
         }
 
         val appConfigJson = Json { encodeDefaults = true }.encodeToString(config)
-        XrayController.start(appConfigJson, fd)
+        useTrafficStats = !wantVpn && !wantProxy
+        if (wantVpn || wantProxy) {
+            XrayController.start(appConfigJson, fd)
+        }
 
         VpnState.lastError.value = null
         VpnState.connected.value = wantVpn
@@ -124,9 +141,9 @@ class LightPeakVpnService : VpnService() {
         VpnState.uplink.value = 0
         VpnState.downlink.value = 0
 
-        speedEnabled = config.global.speedNotification
-        lastUp = 0
-        lastDown = 0
+        speedEnabled = wantSpeed
+        upWindow = SpeedWindow()
+        downWindow = SpeedWindow()
         if (speedEnabled) speedHandler.post(speedRunnable)
         else getSystemService(NotificationManager::class.java)
             .notify(FOREGROUND_ID, buildNotification(statusText(wantVpn, wantProxy)))
@@ -137,6 +154,7 @@ class LightPeakVpnService : VpnService() {
         stopping = true
         speedHandler.removeCallbacks(speedRunnable)
         speedEnabled = false
+        useTrafficStats = false
         XrayController.stop()
         tunPfd?.close()
         tunPfd = null
@@ -192,7 +210,26 @@ class LightPeakVpnService : VpnService() {
             value /= 1024
             unit++
         }
-        return "%.1f %s".format(value, units[unit])
+        return if (unit == 0) {
+            "${value.toLong()} B/s"
+        } else {
+            String.format(Locale.US, "%.1f %s", value, units[unit])
+        }
+    }
+
+    /** 3-second integer-average speed window, mirroring sun-ray's liveSpeedWindow. */
+    private class SpeedWindow(private val size: Int = 3) {
+        private val samples = mutableListOf<Long>()
+        private var last: Long? = null
+
+        fun add(total: Long): Long {
+            val previous = last
+            last = total
+            if (previous == null) return 0
+            samples.add((total - previous).coerceAtLeast(0))
+            if (samples.size > size) samples.removeAt(0)
+            return samples.sum() / samples.size
+        }
     }
 
     override fun onDestroy() {

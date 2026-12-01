@@ -12,6 +12,7 @@ import com.lightpeak.app.data.ConfigRepository
 import com.lightpeak.app.data.GlobalConfig
 import com.lightpeak.app.data.PolicyConfig
 import com.lightpeak.app.data.ServerConfig
+import com.lightpeak.app.data.ServerResult
 import com.lightpeak.app.data.defaultServer
 import com.lightpeak.app.data.newId
 import com.lightpeak.app.data.SubscriptionConfig
@@ -82,13 +83,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updateGlobal(block: (GlobalConfig) -> GlobalConfig) {
         saveConfig(_config.value.copy(global = block(_config.value.global)))
+        applyServiceFlags()
     }
 
     private fun applyServiceFlags() {
         val app = getApplication<Application>()
-        val intent = Intent(app, LightPeakVpnService::class.java).apply {
-            action = LightPeakVpnService.ACTION_RESTART
+        val cfg = _config.value.global
+        val action = when {
+            !cfg.speedNotification && !cfg.tunEnabled && !cfg.proxyEnabled -> {
+                LightPeakVpnService.ACTION_STOP
+            }
+            cfg.speedNotification && !VpnState.connected.value &&
+                !VpnState.proxyConnected.value && !cfg.proxyEnabled -> {
+                // 只有连接或端口代理开启时速度通知才有意义，不单独启动服务。
+                return
+            }
+            else -> LightPeakVpnService.ACTION_RESTART
         }
+        val intent = Intent(app, LightPeakVpnService::class.java).apply { this.action = action }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             app.startForegroundService(intent)
         } else {
@@ -98,17 +110,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setVpnEnabled(enabled: Boolean) {
         updateGlobal { cfg -> cfg.copy(tunEnabled = enabled) }
-        applyServiceFlags()
     }
 
     fun setProxyEnabled(enabled: Boolean) {
         updateGlobal { cfg -> cfg.copy(proxyEnabled = enabled) }
-        applyServiceFlags()
+    }
+
+    fun setSpeedNotification(enabled: Boolean) {
+        updateGlobal { cfg -> cfg.copy(speedNotification = enabled) }
+    }
+
+    fun setListenPort(port: String) {
+        val value = port.trim().toIntOrNull()
+        if (value == null || value !in 1..65535) {
+            appendLog("端口必须是 1–65535 的数字")
+            return
+        }
+        updateGlobal { cfg -> cfg.copy(listenPort = value.toString()) }
     }
 
     fun setAllowLan(enabled: Boolean) {
         updateGlobal { cfg -> cfg.copy(allowLan = enabled) }
-        applyServiceFlags()
     }
 
     fun addPolicy(policy: PolicyConfig) {
@@ -148,6 +170,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setActive(id: String) {
         saveConfig(_config.value.copy(activeId = id))
+        applyServiceFlags()
     }
 
     fun appendLog(line: String) {
@@ -187,6 +210,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             val result = runCatching { Gobridge.testServerLatency(server.address, server.port) }
             withContext(Dispatchers.Main) {
+                result.onSuccess { ms ->
+                    saveConfig(
+                        _config.value.copy(
+                            results = _config.value.results + (server.id to ServerResult(latencyMs = ms.toInt())),
+                        ),
+                    )
+                }
                 appendLog(
                     result.fold(
                         onSuccess = { "节点「${server.name}」TCP 延迟 ${it} ms" },
@@ -197,8 +227,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun shareServer(server: ServerConfig): String {
-        return Gobridge.shareLink(Json.encodeToString(server))
+    fun shareServer(server: ServerConfig): String = try {
+        Gobridge.shareLink(Json.encodeToString(server))
+    } catch (e: Exception) {
+        appendLog("生成分享链接失败：${e.message?.take(120) ?: "未知错误"}")
+        ""
     }
 
     fun refreshAllSubscriptions() {
@@ -221,7 +254,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         saveConfig(
             current.copy(
                 subscriptions = current.subscriptions.map {
-                    if (it.id == id) it.copy(name = name, url = url) else it
+                    if (it.id == id) {
+                        it.copy(
+                            name = name,
+                            url = url,
+                            updatedAt = 0,
+                            serverCount = 0,
+                            lastError = "",
+                        )
+                    } else it
                 },
             ),
         )
@@ -234,19 +275,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val parser = Json { ignoreUnknownKeys = true }
             val incoming: List<ServerConfig>
             try {
+                val current = _config.value
+                val previous = current.servers.filter { it.subscriptionId == sub.id }
                 incoming = parser.decodeFromString<List<ServerConfig>>(
                     Gobridge.fetchSubscription(sub.url, sub.name),
                 ).map { node ->
+                    val key = "${node.protocol}|${node.address}|${node.port}"
+                    val existing = previous.firstOrNull {
+                        "${it.protocol}|${it.address}|${it.port}" == key
+                    }
                     node.copy(
-                        id = if (node.id.isBlank()) newId() else node.id,
+                        id = existing?.id?.takeIf { it.isNotBlank() }
+                            ?: node.id.takeIf { it.isNotBlank() }
+                            ?: newId(),
                         subscriptionId = sub.id,
                     )
                 }
             } catch (e: Exception) {
                 val safeUrl = sanitizeUrl(sub.url)
-                val raw = e.message ?: "未知错误"
-                val detail = if (sub.url.isNotBlank()) raw.replace(sub.url, safeUrl) else raw
-                val message = "订阅「${sub.name}」更新失败：$detail（$safeUrl）"
+                val message = "订阅「${sub.name}」更新失败（$safeUrl）"
                 withContext(Dispatchers.Main) {
                     // 错误写回订阅本身，UI 可见；用当前快照合并，避免覆盖并发修改。
                     val current = _config.value
@@ -270,7 +317,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         subscriptions = current.subscriptions.map {
                             if (it.id == id) {
                                 it.copy(
-                                    updatedAt = System.currentTimeMillis(),
+                                    updatedAt = System.currentTimeMillis() / 1000,
                                     serverCount = incoming.size,
                                     lastError = "",
                                 )

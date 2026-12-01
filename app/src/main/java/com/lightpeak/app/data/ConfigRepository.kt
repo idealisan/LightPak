@@ -3,6 +3,7 @@ package com.lightpeak.app.data
 import android.content.Context
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.Json
 import java.io.File
 
@@ -70,7 +71,9 @@ class ConfigRepository(private val context: Context) {
         }
         return try {
             val tmp = File(context.filesDir, "lightpeak.json.tmp")
-            tmp.writeText(json.encodeToString(config))
+            val updated = json.encodeToString(config)
+            val content = if (file.exists()) mergePreservingUnknown(file.readText(), updated) else updated
+            tmp.writeText(content)
             val ok = tmp.renameTo(file)
             if (!ok) {
                 lastError = "配置保存失败：无法替换原文件"
@@ -82,6 +85,19 @@ class ConfigRepository(private val context: Context) {
             lastError = "配置保存失败：${e.message}"
             false
         }
+    }
+
+    private fun mergePreservingUnknown(original: String, updated: String): String {
+        val base = json.parseToJsonElement(original) as? JsonObject ?: return updated
+        val patch = json.parseToJsonElement(updated) as? JsonObject ?: return updated
+        fun merge(b: JsonObject, p: JsonObject): JsonObject = JsonObject(buildMap {
+            putAll(b)
+            p.forEach { (key, value) ->
+                val old = b[key]
+                put(key, if (old is JsonObject && value is JsonObject) merge(old, value) else value)
+            }
+        })
+        return json.encodeToString(merge(base, patch))
     }
 
     private fun defaultConfig(): AppConfig {

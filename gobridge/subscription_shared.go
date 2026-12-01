@@ -101,7 +101,7 @@ func fetchSubscriptionNodes(sub subscriptionConfig) ([]serverConfig, error) {
 	}
 	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
 	if err != nil {
-		return nil, err
+		return nil, errors.New("订阅地址无效")
 	}
 	req.Header.Set("User-Agent", "SunRay/"+appVersion)
 	req.Header.Set("Accept", "*/*")
@@ -124,7 +124,8 @@ func fetchSubscriptionNodes(sub subscriptionConfig) ([]serverConfig, error) {
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, err
+		// url.Error carries the full URL (often with a token); never surface it.
+		return nil, errors.New("订阅请求失败（网络或证书错误）")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
@@ -132,7 +133,7 @@ func fetchSubscriptionNodes(sub subscriptionConfig) ([]serverConfig, error) {
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, subscriptionBodyLimit+1))
 	if err != nil {
-		return nil, err
+		return nil, errors.New("读取订阅内容失败")
 	}
 	if len(body) > subscriptionBodyLimit {
 		return nil, errors.New("订阅内容超过 10 MB")
