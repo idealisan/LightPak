@@ -6,9 +6,6 @@ import (
 )
 
 func TestBuildConfigAndroidTun(t *testing.T) {
-	SetPhysicalInterface("wlan0")
-	defer SetPhysicalInterface("")
-
 	appJSON := `{
 		"global": {
 			"listenPort": "10808", "logLevel": "info", "routeCN": true,
@@ -27,7 +24,6 @@ func TestBuildConfigAndroidTun(t *testing.T) {
 	}
 	for _, want := range []string{
 		`"protocol": "tun"`,
-		`"autoOutboundsInterface": "wlan0"`,
 		`"metadataOnly": false`,
 		`"routeOnly": false`,
 		`"protocol": "vless"`,
@@ -37,7 +33,11 @@ func TestBuildConfigAndroidTun(t *testing.T) {
 			t.Errorf("config missing %s:\n%s", want, got)
 		}
 	}
-	if strings.Contains(got, "autoSystemRoutingTable") {
-		t.Error("Android config must not set autoSystemRoutingTable")
+	// Android VpnService handles routing and excludes this app from the
+	// tunnel, so xray must not touch netlink at all.
+	for _, forbidden := range []string{"autoSystemRoutingTable", "autoOutboundsInterface"} {
+		if strings.Contains(got, forbidden) {
+			t.Errorf("Android config must not set %s:\n%s", forbidden, got)
+		}
 	}
 }

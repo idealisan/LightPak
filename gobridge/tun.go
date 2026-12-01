@@ -52,13 +52,10 @@ func tunInbound(g *globalConfig) map[string]any {
 		"gateway": []string{gateway},
 	}
 	if androidMode {
-		// Android VpnService installs the routes itself, so xray must not
-		// touch the system routing table. Android also requires an explicit
-		// physical interface name when keeping xray's own sockets out of
-		// the TUN; Kotlin supplies it from ConnectivityManager.
-		if physicalInterface != "" {
-			settings["autoOutboundsInterface"] = physicalInterface
-		}
+		// Android VpnService installs the routes itself AND excludes this
+		// app from the tunnel via addDisallowedApplication, so xray must
+		// not touch the routing table or call net.InterfaceByName (which
+		// needs netlink permissions unavailable to a normal Android app).
 	} else {
 		settings["desc"] = "Wintun"
 		settings["autoSystemRoutingTable"] = routes

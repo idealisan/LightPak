@@ -4,9 +4,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.content.Context
 import android.content.Intent
-import android.net.ConnectivityManager
 import android.net.VpnService
 import android.os.Build
 import android.os.IBinder
@@ -49,10 +47,6 @@ class LightPakVpnService : VpnService() {
         val json = Json { encodeDefaults = true }
         val appConfigJson = json.encodeToString(ConfigRepository(this).load())
 
-        // xray on Android needs the real network interface name to keep its
-        // own outbound sockets out of the tunnel.
-        XrayController.setPhysicalInterface(physicalInterfaceName())
-
         val pfd = Builder()
             .setSession("LightPak")
             .setMtu(1500)
@@ -61,15 +55,24 @@ class LightPakVpnService : VpnService() {
             .addRoute("::", 0)
             .addDnsServer("1.1.1.1")
             .addDnsServer("1.0.0.1")
+            // Android VPN API: exclude our own process from the tunnel so
+            // xray's outbound sockets never loop back through TUN and we
+            // do not need netlink/interface binding tricks.
+            .addDisallowedApplication(packageName)
             .establish()
             ?: throw IllegalStateException("未获得 VPN 权限")
 
-        // xray duplicates the descriptor, so the original can be dropped.
-        val fd = pfd.detachFd()
-        XrayController.start(appConfigJson, fd)
-        VpnState.connected.value = true
-        VpnState.uplink.value = 0
-        VpnState.downlink.value = 0
+        // xray duplicates the descriptor during Start; the original must be
+        // closed afterwards or the TUN interface survives a disconnect.
+        val fd = pfd.fd
+        try {
+            XrayController.start(appConfigJson, fd)
+            VpnState.connected.value = true
+            VpnState.uplink.value = 0
+            VpnState.downlink.value = 0
+        } finally {
+            pfd.close()
+        }
     }
 
     private fun stopVpn() {
@@ -77,15 +80,6 @@ class LightPakVpnService : VpnService() {
         VpnState.connected.value = false
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
-    }
-
-    private fun physicalInterfaceName(): String {
-        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val network = manager.activeNetwork ?: return ""
-        val properties = manager.getLinkProperties(network) ?: return ""
-        val name = properties.interfaceName ?: return ""
-        // Never bind to our own tunnel interface.
-        return if (name.startsWith("tun")) "" else name
     }
 
     private fun buildNotification(): Notification {
