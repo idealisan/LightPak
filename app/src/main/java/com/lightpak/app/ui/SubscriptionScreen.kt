@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.unit.dp
@@ -20,7 +22,8 @@ import io.github.robinpcrd.cupertino.theme.CupertinoTheme
 @OptIn(ExperimentalCupertinoApi::class)
 @Composable
 fun SubscriptionScreen(vm: MainViewModel) {
-    val subscriptions = vm.config.value.subscriptions
+    val config by vm.config.collectAsState()
+    val subscriptions = config.subscriptions
     val clipboard = LocalClipboardManager.current
     LazyColumn(modifier = Modifier.fillMaxSize()) {
         item {

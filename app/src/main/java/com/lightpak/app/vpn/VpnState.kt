@@ -7,4 +7,5 @@ object VpnState {
     val connected = MutableStateFlow(false)
     val uplink = MutableStateFlow(0L)
     val downlink = MutableStateFlow(0L)
+    val lastError = MutableStateFlow<String?>(null)
 }

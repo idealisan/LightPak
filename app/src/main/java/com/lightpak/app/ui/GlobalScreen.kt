@@ -4,9 +4,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.lightpak.app.vm.MainViewModel
+import com.lightpak.app.vpn.VpnState
 import io.github.robinpcrd.cupertino.CupertinoSegmentedControl
 import io.github.robinpcrd.cupertino.CupertinoSegmentedControlTab
 import io.github.robinpcrd.cupertino.CupertinoText
@@ -20,7 +23,9 @@ import io.github.robinpcrd.cupertino.theme.CupertinoTheme
 @OptIn(ExperimentalCupertinoApi::class)
 @Composable
 fun GlobalScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
-    val global = vm.config.value.global
+    val config by vm.config.collectAsState()
+    val global = config.global
+    val error by VpnState.lastError.collectAsState()
     LazyColumn(modifier = Modifier.fillMaxSize()) {
         item {
             CupertinoText(
@@ -35,7 +40,9 @@ fun GlobalScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
                 onClick = {},
                 title = { CupertinoText("状态") },
                 caption = {
-                    CupertinoText(if (vm.vpnConnected.value) "已连接" else "未连接")
+                    CupertinoText(
+                        error ?: if (vm.vpnConnected.value) "已连接" else "未连接",
+                    )
                 },
             )
             switch(

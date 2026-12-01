@@ -34,7 +34,9 @@ class LightPakVpnService : VpnService() {
                 try {
                     startVpn()
                 } catch (e: Exception) {
-                    XrayController.emit("VPN 启动失败：${e.message}")
+                    val message = "VPN 启动失败：${e.message}"
+                    VpnState.lastError.value = message
+                    XrayController.emit(message)
                     stopSelf()
                 }
             }
@@ -67,6 +69,7 @@ class LightPakVpnService : VpnService() {
         val fd = pfd.fd
         try {
             XrayController.start(appConfigJson, fd)
+            VpnState.lastError.value = null
             VpnState.connected.value = true
             VpnState.uplink.value = 0
             VpnState.downlink.value = 0

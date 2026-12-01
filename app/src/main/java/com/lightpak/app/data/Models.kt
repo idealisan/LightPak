@@ -102,4 +102,9 @@ data class ServerResult(
 
 fun newId(): String = java.util.UUID.randomUUID().toString().replace("-", "").take(16)
 
-fun defaultServer(): ServerConfig = ServerConfig(id = newId())
+// 首次启动给一个可直接工作的“直连”节点，避免空白 VLESS 导致 VPN 启动失败。
+fun defaultServer(): ServerConfig = ServerConfig(
+    id = newId(),
+    name = "直连",
+    protocol = "freedom",
+)

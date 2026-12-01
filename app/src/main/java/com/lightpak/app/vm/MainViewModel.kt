@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.lightpak.app.data.AppConfig
 import com.lightpak.app.data.ConfigRepository
 import com.lightpak.app.data.GlobalConfig
+import com.lightpak.app.data.PolicyConfig
 import com.lightpak.app.data.ServerConfig
 import com.lightpak.app.data.defaultServer
 import com.lightpak.app.data.newId
@@ -50,6 +51,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             VpnState.downlink.collect { downBytes.value = it }
         }
         viewModelScope.launch {
+            VpnState.lastError.collect { error -> error?.let { appendLog(it) } }
+        }
+        viewModelScope.launch {
             while (isActive) {
                 if (VpnState.connected.value) {
                     VpnState.uplink.value = XrayController.uplink()
@@ -66,8 +70,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         repository.save(next)
     }
 
-    fun addServer() {
-        val server = defaultServer()
+    fun addPolicy(policy: PolicyConfig) {
+        updateGlobal { cfg -> cfg.copy(policies = cfg.policies + policy) }
+    }
+
+    fun updatePolicy(index: Int, policy: PolicyConfig) {
+        updateGlobal { cfg ->
+            cfg.copy(policies = cfg.policies.mapIndexed { i, p -> if (i == index) policy else p })
+        }
+    }
+
+    fun removePolicy(index: Int) {
+        updateGlobal { cfg -> cfg.copy(policies = cfg.policies.filterIndexed { i, _ -> i != index }) }
+    }
+
+    fun addServer(server: ServerConfig = defaultServer()) {
         val next = _config.value.copy(servers = _config.value.servers + server)
         _config.value = next
         repository.save(next)

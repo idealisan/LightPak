@@ -68,6 +68,7 @@ export LP_KEY_PASSWORD=...
 
 - push / PR / 手动触发：跑单测 + 构建 debug APK，上传 artifact
 - 推送 `v*` tag：只构建并上传**签名 release APK**，并创建 GitHub Release 挂载该 APK
+- 发布产物命名：`LightPak-<version>-arm64-v8a.apk`（例如 `LightPak-0.1.0-arm64-v8a.apk`）
 
 发布流程：
 
@@ -99,6 +100,7 @@ adb shell ip addr show | grep 10.111
 
 ## 说明
 
+- VPN 服务必须以前台服务运行，系统状态栏会有一条常驻通知；应用**不请求通知权限**，也无需它才能建立隧道。
 - 配置保存在 app-private `filesDir`，不读写用户真实配置；加载失败保留原文件。
 - 分享链接与订阅内容含明文凭据，请按密码对待。
 - Release keystore 目前是自签名证书，仅用于分发验证；正式分发请替换为你自己的 keystore。
