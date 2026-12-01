@@ -1,4 +1,4 @@
-package com.lightpak.app.data
+package com.lightpeak.app.data
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -35,6 +35,8 @@ data class GlobalConfig(
     @SerialName("tunName") val tunName: String = "",
     @SerialName("tunMtu") val tunMtu: Double = 1500.0,
     @SerialName("tunGateway") val tunGateway: String = "172.19.0.1/30",
+    @SerialName("proxyEnabled") val proxyEnabled: Boolean = false,
+    @SerialName("speedNotification") val speedNotification: Boolean = false,
     val policies: List<PolicyConfig> = emptyList(),
 )
 

@@ -6,15 +6,15 @@ plugins {
 }
 
 android {
-    namespace = "com.lightpak.app"
+    namespace = "com.lightpeak.app"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.lightpak.app"
+        applicationId = "com.lightpeak.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.2.0"
 
         // 目前只支持 arm64；x86 / armv7 暂不考虑。
         ndk {

@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "LightPak"
+rootProject.name = "LightPeak"
 include(":app")

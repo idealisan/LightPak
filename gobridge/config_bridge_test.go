@@ -13,7 +13,7 @@ func TestBuildConfigAndroidTun(t *testing.T) {
 	appJSON := `{
 		"global": {
 			"listenPort": "10808", "logLevel": "info", "routeCN": true,
-			"tunEnabled": true, "tunMtu": 1500
+			"tunEnabled": true, "proxyEnabled": true, "tunMtu": 1500
 		},
 		"servers": [{
 			"id": "test", "protocol": "vless", "address": "example.com",

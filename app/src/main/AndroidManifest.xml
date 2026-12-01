@@ -5,20 +5,21 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
-        android:name=".LightPakApp"
+        android:name=".LightPeakApp"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
-        android:label="LightPak"
+        android:label="LightPeak"
         android:supportsRtl="true"
-        android:theme="@style/LightPakTheme">
+        android:theme="@style/LightPeakTheme">
 
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:label="LightPak"
-            android:theme="@style/LightPakTheme"
+            android:label="LightPeak"
+            android:theme="@style/LightPeakTheme"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -27,7 +28,7 @@
         </activity>
 
         <service
-            android:name=".vpn.LightPakVpnService"
+            android:name=".vpn.LightPeakVpnService"
             android:exported="false"
             android:foregroundServiceType="specialUse"
             android:permission="android.permission.BIND_VPN_SERVICE">

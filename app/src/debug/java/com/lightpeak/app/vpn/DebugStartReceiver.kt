@@ -1,12 +1,12 @@
-package com.lightpak.app.vpn
+package com.lightpeak.app.vpn
 
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import com.lightpak.app.data.AppConfig
-import com.lightpak.app.data.ConfigRepository
-import com.lightpak.app.data.ServerConfig
+import com.lightpeak.app.data.AppConfig
+import com.lightpeak.app.data.ConfigRepository
+import com.lightpeak.app.data.ServerConfig
 
 /** Debug-only hook so adb can drive the VPN service without UI interaction. */
 class DebugStartReceiver : BroadcastReceiver() {
@@ -23,11 +23,11 @@ class DebugStartReceiver : BroadcastReceiver() {
             }
         }
 
-        val serviceIntent = Intent(context, LightPakVpnService::class.java).apply {
-            action = if (intent.action == "com.lightpak.app.action.STOP") {
-                LightPakVpnService.ACTION_STOP
+        val serviceIntent = Intent(context, LightPeakVpnService::class.java).apply {
+            action = if (intent.action == "com.lightpeak.app.action.STOP") {
+                LightPeakVpnService.ACTION_STOP
             } else {
-                LightPakVpnService.ACTION_START
+                LightPeakVpnService.ACTION_START
             }
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -38,6 +38,6 @@ class DebugStartReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        const val ACTION_TEST_CONFIG = "com.lightpak.app.action.TEST_CONFIG"
+        const val ACTION_TEST_CONFIG = "com.lightpeak.app.action.TEST_CONFIG"
     }
 }

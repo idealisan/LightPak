@@ -1,20 +1,23 @@
-package com.lightpak.app.vm
+package com.lightpeak.app.vm
 
 import android.app.Application
+import android.content.Intent
+import android.os.Build
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.lightpak.app.data.AppConfig
-import com.lightpak.app.data.ConfigRepository
-import com.lightpak.app.data.GlobalConfig
-import com.lightpak.app.data.PolicyConfig
-import com.lightpak.app.data.ServerConfig
-import com.lightpak.app.data.defaultServer
-import com.lightpak.app.data.newId
-import com.lightpak.app.data.SubscriptionConfig
-import com.lightpak.app.vpn.VpnState
-import com.lightpak.app.vpn.XrayController
+import com.lightpeak.app.data.AppConfig
+import com.lightpeak.app.data.ConfigRepository
+import com.lightpeak.app.data.GlobalConfig
+import com.lightpeak.app.data.PolicyConfig
+import com.lightpeak.app.data.ServerConfig
+import com.lightpeak.app.data.defaultServer
+import com.lightpeak.app.data.newId
+import com.lightpeak.app.data.SubscriptionConfig
+import com.lightpeak.app.vpn.LightPeakVpnService
+import com.lightpeak.app.vpn.VpnState
+import com.lightpeak.app.vpn.XrayController
 import gobridge.Gobridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -23,6 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -80,6 +84,33 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         saveConfig(_config.value.copy(global = block(_config.value.global)))
     }
 
+    private fun applyServiceFlags() {
+        val app = getApplication<Application>()
+        val intent = Intent(app, LightPeakVpnService::class.java).apply {
+            action = LightPeakVpnService.ACTION_RESTART
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            app.startForegroundService(intent)
+        } else {
+            app.startService(intent)
+        }
+    }
+
+    fun setVpnEnabled(enabled: Boolean) {
+        updateGlobal { cfg -> cfg.copy(tunEnabled = enabled) }
+        applyServiceFlags()
+    }
+
+    fun setProxyEnabled(enabled: Boolean) {
+        updateGlobal { cfg -> cfg.copy(proxyEnabled = enabled) }
+        applyServiceFlags()
+    }
+
+    fun setAllowLan(enabled: Boolean) {
+        updateGlobal { cfg -> cfg.copy(allowLan = enabled) }
+        applyServiceFlags()
+    }
+
     fun addPolicy(policy: PolicyConfig) {
         updateGlobal { cfg -> cfg.copy(policies = cfg.policies + policy) }
     }
@@ -120,7 +151,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun appendLog(line: String) {
-        logs.add(line)
+        val stamp = java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"))
+        logs.add("$stamp  $line")
         if (logs.size > 200) logs.removeAt(0)
     }
 
@@ -151,6 +183,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** 移除订阅并清除它导入的节点，避免留下孤儿配置。 */
+    fun shareServer(server: ServerConfig): String {
+        return Gobridge.shareLink(Json.encodeToString(server))
+    }
+
+    fun refreshAllSubscriptions() {
+        _config.value.subscriptions.forEach { updateSubscription(it.id) }
+    }
+
     fun removeSubscription(id: String) {
         val current = _config.value
         saveConfig(

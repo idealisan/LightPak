@@ -29,7 +29,7 @@ TMP/github-secrets.txt
 - `TMP/lightpak-release.jks.b64` — Base64 文本
 - `TMP/.signing-pass` — 密码备份
 
-证书信息：RSA 2048，SHA256withRSA，有效期 10000 天，别名 `lightpak`，DN 为 `CN=LightPak, OU=LightPak, O=LightPak, L=Beijing, ST=Beijing, C=CN`。
+证书信息：RSA 2048，SHA256withRSA，有效期 10000 天，别名 `lightpak`，DN 为 `CN=LightPeak, OU=LightPeak, O=LightPeak, L=Beijing, ST=Beijing, C=CN`。
 
 ## 安全提示
 
@@ -41,12 +41,12 @@ TMP/github-secrets.txt
 
 ```bash
 date "+%Y-%m-%d %H:%M:%S"
-cd /Users/songcheng/Developer/LightPak
+cd /Users/songcheng/Developer/LightPeak
 KEYTOOL=/Users/songcheng/Library/Java/JavaVirtualMachines/corretto-17.0.7/Contents/Home/bin/keytool
 PASS=$(openssl rand -base64 24 | tr -d '/+=' | cut -c1-24)
 "$KEYTOOL" -genkeypair -v -keystore TMP/lightpak-release.jks -alias lightpak \
   -keyalg RSA -keysize 2048 -validity 10000 -storepass "$PASS" -keypass "$PASS" \
-  -dname "CN=LightPak, OU=LightPak, O=LightPak, L=Beijing, ST=Beijing, C=CN"
+  -dname "CN=LightPeak, OU=LightPeak, O=LightPeak, L=Beijing, ST=Beijing, C=CN"
 base64 < TMP/lightpak-release.jks | tr -d '\n' > TMP/lightpak-release.jks.b64
 printf 'LP_KEYSTORE_BASE64=%s\nLP_KEYSTORE_PASSWORD=%s\nLP_KEY_ALIAS=lightpak\nLP_KEY_PASSWORD=%s\n' \
   "$(cat TMP/lightpak-release.jks.b64)" "$PASS" "$PASS" > TMP/github-secrets.txt

@@ -61,9 +61,14 @@ func (e *Engine) StartWithAppConfig(appConfigJSON string, tunFd int64) (err erro
 		clearTunFd()
 		return err
 	}
-	if err := e.SetTunFd(tunFd); err != nil {
+	if tunFd > 0 {
+		if err := e.SetTunFd(tunFd); err != nil {
+			clearTunFd()
+			return err
+		}
+	} else {
+		// Port-proxy-only mode: no TUN descriptor at all.
 		clearTunFd()
-		return err
 	}
 	if err := e.Start(configJSON); err != nil {
 		clearTunFd()

@@ -90,14 +90,14 @@ jobs:
         run: |
           VERSION=$(grep -o 'versionName = "[^"]*"' app/build.gradle.kts | head -1 | cut -d'"' -f2)
           cp app/build/outputs/apk/release/app-release.apk \
-             "app/build/outputs/apk/release/LightPak-${VERSION}-arm64-v8a.apk"
+             "app/build/outputs/apk/release/LightPeak-${VERSION}-arm64-v8a.apk"
 
       # 上传/发布前校验签名，apksigner verify 失败会直接终结该 step。
       - name: Verify release APK signature
         if: env.LP_KEYSTORE_BASE64 != ''
         run: |
           VERSION=$(grep -o 'versionName = "[^"]*"' app/build.gradle.kts | head -1 | cut -d'"' -f2)
-          APK="app/build/outputs/apk/release/LightPak-${VERSION}-arm64-v8a.apk"
+          APK="app/build/outputs/apk/release/LightPeak-${VERSION}-arm64-v8a.apk"
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}"
           APKSIGNER=$(find "$SDK_ROOT/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -1)
           if [ -z "$APKSIGNER" ]; then
@@ -119,7 +119,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: lightpak-arm64-release-signed
-          path: app/build/outputs/apk/release/LightPak-*-arm64-v8a.apk
+          path: app/build/outputs/apk/release/LightPeak-*-arm64-v8a.apk
           if-no-files-found: error
 
   # 只有 tag 且已产出签名 APK 时才发布；build job 不再创建 Release。
@@ -139,6 +139,6 @@ jobs:
       - name: Publish Release with signed APK
         uses: softprops/action-gh-release@v2
         with:
-          files: TMP/release/LightPak-*-arm64-v8a.apk
+          files: TMP/release/LightPeak-*-arm64-v8a.apk
           generate_release_notes: true
           fail_on_unmatched_files: true

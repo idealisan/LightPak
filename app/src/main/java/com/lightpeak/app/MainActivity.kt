@@ -1,8 +1,7 @@
-package com.lightpak.app
+package com.lightpeak.app
 
 import android.content.Intent
 import android.net.VpnService
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -10,12 +9,10 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.core.view.WindowCompat
-import com.lightpak.app.ui.MainScreen
-import com.lightpak.app.vm.MainViewModel
+import com.lightpeak.app.ui.MainScreen
+import com.lightpeak.app.vm.MainViewModel
+import com.lightpeak.app.vpn.XrayController
 import io.github.robinpcrd.cupertino.theme.CupertinoTheme
-import com.lightpak.app.vpn.LightPakVpnService
-import com.lightpak.app.vpn.VpnState
-import com.lightpak.app.vpn.XrayController
 
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
@@ -28,7 +25,8 @@ class MainActivity : ComponentActivity() {
         vpnPermissionLauncher =
             registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
                 if (result.resultCode == RESULT_OK) {
-                    startVpnService()
+                    vm.setVpnEnabled(true)
+                    vm.appendLog("正在连接 VPN…")
                 } else {
                     vm.appendLog("VPN 权限未授予")
                 }
@@ -44,32 +42,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun toggleVpn() {
-        if (VpnState.connected.value) {
-            // 显式 STOP action，交给服务的 onStartCommand 统一收尾并复位状态。
-            val intent = Intent(this, LightPakVpnService::class.java).apply {
-                action = LightPakVpnService.ACTION_STOP
+        if (!vm.config.value.global.tunEnabled) {
+            val prepareIntent = VpnService.prepare(this)
+            if (prepareIntent != null) {
+                vpnPermissionLauncher.launch(prepareIntent)
+                return
             }
-            startService(intent)
-            vm.appendLog("VPN 已断开")
-            return
-        }
-        val prepareIntent = VpnService.prepare(this)
-        if (prepareIntent != null) {
-            vpnPermissionLauncher.launch(prepareIntent)
+            vm.setVpnEnabled(true)
+            vm.appendLog("正在连接 VPN…")
         } else {
-            startVpnService()
+            vm.setVpnEnabled(false)
+            vm.appendLog("VPN 已关闭")
         }
-    }
-
-    private fun startVpnService() {
-        val intent = Intent(this, LightPakVpnService::class.java).apply {
-            action = LightPakVpnService.ACTION_START
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            startForegroundService(intent)
-        } else {
-            startService(intent)
-        }
-        vm.appendLog("正在连接 VPN…")
     }
 }

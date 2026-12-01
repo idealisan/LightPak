@@ -27,8 +27,9 @@ import (
 
 // globalConfig is shared by every server: inbound, logging and routing.
 type globalConfig struct {
-	ListenPort string `json:"listenPort"` // one port serves SOCKS and HTTP (mixed inbound)
-	AllowLAN   bool   `json:"allowLAN"`   // listen on 0.0.0.0 instead of 127.0.0.1
+	ListenPort   string `json:"listenPort"`   // one port serves SOCKS and HTTP (mixed inbound)
+	AllowLAN     bool   `json:"allowLAN"`     // listen on 0.0.0.0 instead of 127.0.0.1
+	ProxyEnabled bool   `json:"proxyEnabled"` // Android: run the mixed inbound for LAN/local proxy
 
 	LogLevel   string `json:"logLevel"`
 	ProxyMode  string `json:"proxyMode"`  // off, manual, pac
@@ -369,15 +370,17 @@ func (c *serverConfig) buildJSON(g *globalConfig) ([]byte, error) {
 		"routeOnly":    !helper && !androidMode,
 	}
 
-	inbounds := []any{
-		// Mixed inbound: one port auto-detects SOCKS and HTTP clients.
-		map[string]any{
+	inbounds := []any{}
+	// Mixed inbound: one port auto-detects SOCKS and HTTP clients.
+	// On Android it is opt-in so VPN-only mode does not open a proxy port.
+	if !androidMode || g.ProxyEnabled {
+		inbounds = append(inbounds, map[string]any{
 			"tag": "mixed-in", "listen": listen, "port": listenPort,
 			"protocol": "mixed", "sniffing": sniffing,
 			"settings": map[string]any{"auth": "noauth", "udp": true},
-		},
+		})
 	}
-	if g.TunEnabled && !helper {
+	if g.TunEnabled && (!androidMode || !helper) {
 		inbounds = append(inbounds, tunInbound(g))
 	}
 	// The routing strategy is the user's, behind the TUN too. There the

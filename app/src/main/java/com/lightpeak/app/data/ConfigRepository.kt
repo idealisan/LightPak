@@ -1,4 +1,4 @@
-package com.lightpak.app.data
+package com.lightpeak.app.data
 
 import android.content.Context
 import kotlinx.serialization.SerializationException
@@ -11,7 +11,7 @@ import java.io.File
  * paths; the desktop ~/sunray.json rule does not apply on Android.
  */
 class ConfigRepository(private val context: Context) {
-    private val file = File(context.filesDir, "lightpak.json")
+    private val file = File(context.filesDir, "lightpeak.json")
     private val json = Json {
         ignoreUnknownKeys = true
         prettyPrint = true
@@ -69,7 +69,7 @@ class ConfigRepository(private val context: Context) {
             return false
         }
         return try {
-            val tmp = File(context.filesDir, "lightpak.json.tmp")
+            val tmp = File(context.filesDir, "lightpeak.json.tmp")
             tmp.writeText(json.encodeToString(config))
             val ok = tmp.renameTo(file)
             if (!ok) {

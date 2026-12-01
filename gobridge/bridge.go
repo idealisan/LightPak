@@ -112,6 +112,13 @@ func (e *Engine) Start(configJSON string) (err error) {
 		return fmt.Errorf("start core: %w", err)
 	}
 
+	// xray's app/log module registers its own handler while starting, which
+	// replaces the sink installed by SetLogSink. Re-register ours afterwards
+	// so kernel logs actually reach the app's log screen.
+	if e.sink != nil {
+		log.RegisterHandler(logHandler{sink: e.sink})
+	}
+
 	e.mu.Lock()
 	e.inst = inst
 	e.mu.Unlock()

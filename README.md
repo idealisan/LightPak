@@ -1,4 +1,4 @@
-# LightPak
+# LightPeak
 
 参考 [sun-ray](https://github.com/idealisan/sun-ray) 构建的**原生安卓 VPN 客户端**：Kotlin + Jetpack Compose，UI 使用 [compose-cupertino](https://github.com/RobinPcrd/compose-cupertino) 严格复刻 iOS 风格，网络内核沿用 sun-ray 的做法——**xray-core 以库形式嵌入同一进程**，通过 gomobile 打成 AAR 由 Kotlin 调用，不起子进程。
 
@@ -8,8 +8,8 @@
 Kotlin 进程
 ├─ UI：CupertinoTheme / CupertinoScaffold / CupertinoNavigationBar / section DSL
 ├─ ViewModel + StateFlow
-├─ ConfigRepository：filesDir/lightpak.json（字段兼容 sunray.json）
-└─ LightPakVpnService（Android VpnService）
+├─ ConfigRepository：filesDir/lightpeak.json（字段兼容 sunray.json）
+└─ LightPeakVpnService（Android VpnService）
        │  VpnService.Builder.establish() → TUN fd
        │  addDisallowedApplication(packageName) 让本进程绕过隧道
        ▼
@@ -69,7 +69,7 @@ export LP_KEY_PASSWORD=...
 - push / PR / 手动触发：跑单测 + 构建 debug APK，上传 artifact
 - 配了签名 secrets 的 push（含 master）/ 手动触发：也会构建**签名 release APK**，用 `apksigner verify` 校验签名后上传 release artifact；不会创建 Release
 - 推送 `v*` tag：先断言 tag 与 `versionName` 一致，只构建并上传**签名 release APK**；由独立的 release job 创建 GitHub Release 挂载该 APK
-- 发布产物命名：`LightPak-<version>-arm64-v8a.apk`（例如 `LightPak-0.1.0-arm64-v8a.apk`）
+- 发布产物命名：`LightPeak-<version>-arm64-v8a.apk`（例如 `LightPeak-0.2.0-arm64-v8a.apk`）
 
 发布流程：
 
@@ -90,8 +90,8 @@ debug 构建带一个仅用于 adb 的广播入口，便于无 UI 交互时做�
 ```bash
 adb connect 127.0.0.1:58526
 adb install -r app/build/outputs/apk/debug/app-debug.apk
-adb shell am broadcast -a com.lightpak.app.action.TEST_CONFIG -n com.lightpak.app/.vpn.DebugStartReceiver
-adb shell am broadcast -a com.lightpak.app.DEBUG_START -n com.lightpak.app/.vpn.DebugStartReceiver
+adb shell am broadcast -a com.lightpeak.app.action.TEST_CONFIG -n com.lightpeak.app/.vpn.DebugStartReceiver
+adb shell am broadcast -a com.lightpeak.app.DEBUG_START -n com.lightpeak.app/.vpn.DebugStartReceiver
 adb shell ip addr show | grep 10.111
 ```
 
@@ -105,3 +105,7 @@ adb shell ip addr show | grep 10.111
 - 配置保存在 app-private `filesDir`，不读写用户真实配置；加载失败时由 `ConfigRepository` 的 `persistBlocked` 拒绝后续写盘，原文件保持不变。
 - 分享链接与订阅内容含明文凭据，请按密码对待。
 - Release keystore 目前是自签名证书，仅用于分发验证；正式分发请替换为你自己的 keystore。
+
+## 待办（TODO）
+
+- 支持**扫描二维码导入服务器与订阅**。目前依赖剪贴板/手动粘贴；二维码路径暂不实现（模拟器上不方便测试，需求也不迫切），后续接入时应复用现有的 `parseShareLink` / `parseSubscription` 解析链，避免重复实现。
