@@ -42,13 +42,39 @@ fun PolicyScreen(vm: MainViewModel) {
                 CupertinoText("新增规则")
             }
         }
+        item {
+            CupertinoButton(
+                onClick = {
+                    vm.updateGlobal { cfg ->
+                        cfg.copy(policies = cfg.policies.dropLast(1))
+                    }
+                },
+                colors = CupertinoButtonDefaults.plainButtonColors(),
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+            ) {
+                CupertinoText("删除最后一条规则")
+            }
+        }
         section(title = { CupertinoText("规则（按顺序匹配）".sectionTitle()) }) {
             if (policies.isEmpty()) {
                 link(onClick = {}, title = { CupertinoText("还没有自定义策略") })
             } else {
-                policies.forEach { policy ->
+                policies.forEachIndexed { index, policy ->
                     link(
-                        onClick = {},
+                        onClick = {
+                            val nextAction = when (policy.action) {
+                                "direct" -> "proxy"
+                                "proxy" -> "block"
+                                else -> "direct"
+                            }
+                            vm.updateGlobal { cfg ->
+                                cfg.copy(
+                                    policies = cfg.policies.mapIndexed { i, p ->
+                                        if (i == index) p.copy(action = nextAction) else p
+                                    },
+                                )
+                            }
+                        },
                         title = { CupertinoText(policy.value.ifBlank { "未命名规则" }) },
                         caption = { CupertinoText("${policy.type.uppercase()} · ${policy.action.uppercase()}") },
                     )

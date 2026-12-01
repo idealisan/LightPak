@@ -10,12 +10,19 @@ import com.lightpak.app.data.ConfigRepository
 import com.lightpak.app.data.GlobalConfig
 import com.lightpak.app.data.ServerConfig
 import com.lightpak.app.data.defaultServer
+import com.lightpak.app.data.newId
+import com.lightpak.app.data.SubscriptionConfig
 import com.lightpak.app.vpn.VpnState
 import com.lightpak.app.vpn.XrayController
+import gobridge.Gobridge
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.Json
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -92,6 +99,56 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun appendLog(line: String) {
         logs.add(line)
         if (logs.size > 200) logs.removeAt(0)
+    }
+
+    /** Import a pasted subscription body or a single share link. */
+    fun importText(text: String): Int {
+        val parser = Json { ignoreUnknownKeys = true }
+        val imported = try {
+            parser.decodeFromString<List<ServerConfig>>(Gobridge.parseSubscription(text))
+        } catch (_: Exception) {
+            listOf(parser.decodeFromString<ServerConfig>(Gobridge.parseShareLink(text.trim())))
+        }
+        val next = _config.value.copy(servers = _config.value.servers + imported)
+        _config.value = next
+        repository.save(next)
+        appendLog("导入 ${imported.size} 个节点")
+        return imported.size
+    }
+
+    fun addSubscription(name: String, url: String) {
+        val sub = SubscriptionConfig(id = newId(), name = name, url = url)
+        val next = _config.value.copy(subscriptions = _config.value.subscriptions + sub)
+        _config.value = next
+        repository.save(next)
+    }
+
+    /** Refresh one subscription; parsing happens on the IO thread. */
+    fun updateSubscription(id: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val sub = _config.value.subscriptions.firstOrNull { it.id == id } ?: return@launch
+            try {
+                val parser = Json { ignoreUnknownKeys = true }
+                val incoming = parser.decodeFromString<List<ServerConfig>>(
+                    Gobridge.fetchSubscription(sub.url, sub.name),
+                ).map { it.copy(subscriptionId = sub.id) }
+                val kept = _config.value.servers.filterNot { it.subscriptionId == sub.id }
+                val next = _config.value.copy(
+                    servers = kept + incoming,
+                    subscriptions = _config.value.subscriptions.map {
+                        if (it.id == id) it.copy(updatedAt = System.currentTimeMillis(), serverCount = incoming.size, lastError = "")
+                        else it
+                    },
+                )
+                withContext(Dispatchers.Main) {
+                    _config.value = next
+                    repository.save(next)
+                    appendLog("订阅「${sub.name}」更新 ${incoming.size} 个节点")
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) { appendLog("订阅更新失败：${e.message}") }
+            }
+        }
     }
 
     fun clearLogs() {

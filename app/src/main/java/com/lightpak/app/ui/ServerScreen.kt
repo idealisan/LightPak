@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.unit.dp
 import com.lightpak.app.vm.MainViewModel
 import io.github.robinpcrd.cupertino.CupertinoButton
@@ -24,6 +25,7 @@ import io.github.robinpcrd.cupertino.theme.CupertinoTheme
 fun ServerScreen(vm: MainViewModel) {
     val servers = vm.config.value.servers
     val activeId = vm.config.value.activeId
+    val clipboard = LocalClipboardManager.current
     LazyColumn(modifier = Modifier.fillMaxSize()) {
         item {
             CupertinoText(
@@ -39,6 +41,17 @@ fun ServerScreen(vm: MainViewModel) {
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
             ) {
                 CupertinoText("新增服务器")
+            }
+            CupertinoButton(
+                onClick = {
+                    clipboard.getText()?.text?.let { text ->
+                        if (text.isNotBlank()) vm.importText(text)
+                    }
+                },
+                colors = CupertinoButtonDefaults.plainButtonColors(),
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+            ) {
+                CupertinoText("从剪贴板导入节点 / 分享链接")
             }
         }
         section(title = { CupertinoText("节点 · ${servers.size}".sectionTitle()) }) {

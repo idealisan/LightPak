@@ -10,6 +10,9 @@ import (
 	"errors"
 )
 
+// appVersion is used in the User-Agent when fetching subscriptions.
+const appVersion = "0.1.0"
+
 // androidMode is always true in this library: the TUN is owned by Android's
 // VpnService, not by a privileged desktop helper.
 var androidMode = true
