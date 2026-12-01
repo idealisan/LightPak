@@ -41,10 +41,13 @@ jobs:
         run: |
           mkdir -p TMP
           echo "$LP_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > TMP/lightpak-release.jks
+          STORE_PASS=$(printf '%s' "$LP_KEYSTORE_PASSWORD" | tr -d '[:space:]')
+          KEY_ALIAS=$(printf '%s' "$LP_KEY_ALIAS" | tr -d '[:space:]')
+          KEY_PASS=$(printf '%s' "$LP_KEY_PASSWORD" | tr -d '[:space:]')
           keytool -list -keystore TMP/lightpak-release.jks \
-            -storepass "$LP_KEYSTORE_PASSWORD" \
-            -alias "$LP_KEY_ALIAS" \
-            -keypass "$LP_KEY_PASSWORD" > /dev/null
+            -storepass "$STORE_PASS" \
+            -alias "$KEY_ALIAS" \
+            -keypass "$KEY_PASS"
 
       - name: Test
         run: ./gradlew test --console=plain
