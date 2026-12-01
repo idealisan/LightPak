@@ -34,9 +34,17 @@ jobs:
 
       - name: Prepare signing keystore
         if: env.LP_KEYSTORE_BASE64 != ''
+        env:
+          LP_KEYSTORE_PASSWORD: ${{ secrets.LP_KEYSTORE_PASSWORD }}
+          LP_KEY_ALIAS: ${{ secrets.LP_KEY_ALIAS }}
+          LP_KEY_PASSWORD: ${{ secrets.LP_KEY_PASSWORD }}
         run: |
           mkdir -p TMP
-          echo "$LP_KEYSTORE_BASE64" | base64 --decode > TMP/lightpak-release.jks
+          echo "$LP_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > TMP/lightpak-release.jks
+          keytool -list -keystore TMP/lightpak-release.jks \
+            -storepass "$LP_KEYSTORE_PASSWORD" \
+            -alias "$LP_KEY_ALIAS" \
+            -keypass "$LP_KEY_PASSWORD" > /dev/null
 
       - name: Test
         run: ./gradlew test --console=plain

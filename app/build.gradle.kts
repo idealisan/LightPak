@@ -27,9 +27,10 @@ android {
             val keystorePath = System.getenv("LP_KEYSTORE_FILE")
             if (!keystorePath.isNullOrBlank()) {
                 storeFile = file(keystorePath)
-                storePassword = System.getenv("LP_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("LP_KEY_ALIAS")
-                keyPassword = System.getenv("LP_KEY_PASSWORD")
+                // GitHub Secrets 复制时可能带入首尾空白，统一 trim。
+                storePassword = System.getenv("LP_KEYSTORE_PASSWORD")?.trim()
+                keyAlias = System.getenv("LP_KEY_ALIAS")?.trim()
+                keyPassword = System.getenv("LP_KEY_PASSWORD")?.trim()
                 enableV1Signing = true
                 enableV2Signing = true
             }
