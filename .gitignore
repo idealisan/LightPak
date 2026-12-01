@@ -1,0 +1,15 @@
+# 临时文件（按 AGENTS.md 规则，所有临时文件放这里）
+TMP/
+
+# Gradle / Android
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# macOS
+.DS_Store

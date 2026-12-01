@@ -1,0 +1,105 @@
+package com.lightpak.app.data
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/**
+ * Kotlin mirror of sun-ray's appConfig. Field names intentionally match the
+ * Go JSON tags so a sunray.json can be imported without a translation layer.
+ */
+@Serializable
+data class AppConfig(
+    val global: GlobalConfig = GlobalConfig(),
+    val servers: List<ServerConfig> = emptyList(),
+    val subscriptions: List<SubscriptionConfig> = emptyList(),
+    @SerialName("activeId") val activeId: String = "",
+    val results: Map<String, ServerResult> = emptyMap(),
+)
+
+@Serializable
+data class GlobalConfig(
+    @SerialName("listenPort") val listenPort: String = "10808",
+    @SerialName("allowLAN") val allowLan: Boolean = false,
+    @SerialName("logLevel") val logLevel: String = "info",
+    @SerialName("proxyMode") val proxyMode: String = "manual",
+    @SerialName("autoStart") val autoStart: Boolean = false,
+    @SerialName("envProxy") val envProxy: Boolean = false,
+    @SerialName("softRender") val softRender: Boolean = true,
+    @SerialName("touchBar") val touchBar: Boolean = true,
+    @SerialName("routeCN") val routeCn: Boolean = true,
+    @SerialName("routeAds") val routeAds: Boolean = false,
+    @SerialName("domainStrategy") val domainStrategy: String = "asis",
+    @SerialName("dnsPreset") val dnsPreset: String = "system",
+    @SerialName("dnsCustom") val dnsCustom: String = "",
+    @SerialName("tunEnabled") val tunEnabled: Boolean = true,
+    @SerialName("tunName") val tunName: String = "",
+    @SerialName("tunMtu") val tunMtu: Double = 1500.0,
+    @SerialName("tunGateway") val tunGateway: String = "172.19.0.1/30",
+    val policies: List<PolicyConfig> = emptyList(),
+)
+
+@Serializable
+data class ServerConfig(
+    val id: String,
+    @SerialName("subscriptionId") val subscriptionId: String = "",
+    val name: String = "",
+    val protocol: String = "vless",
+    val address: String = "",
+    val port: String = "443",
+    val secret: String = "",
+    val method: String = "aes-256-gcm",
+    val user: String = "",
+    val pass: String = "",
+    @SerialName("peerKey") val peerKey: String = "",
+    val flow: String = "",
+    @SerialName("vlessEncrypt") val vlessEncrypt: String = "none",
+    @SerialName("vmessSecurity") val vmessSecurity: String = "auto",
+    @SerialName("vmessAlterId") val vmessAlterId: String = "0",
+    @SerialName("freedomDomainStrategy") val freedomDomainStrategy: String = "",
+    @SerialName("inboundTag") val inboundTag: String = "",
+    @SerialName("wgPreSharedKey") val wgPreSharedKey: String = "",
+    @SerialName("wgKeepAlive") val wgKeepAlive: String = "",
+    @SerialName("wgMtu") val wgMtu: String = "",
+    @SerialName("wgLocalAddr") val wgLocalAddr: String = "",
+    @SerialName("remoteDNS") val remoteDns: String = "",
+    val network: String = "tcp",
+    val path: String = "",
+    val host: String = "",
+    val service: String = "",
+    val security: String = "none",
+    val sni: String = "",
+    val alpn: String = "",
+    val fingerprint: String = "chrome",
+    @SerialName("allowInsecure") val allowInsecure: Boolean = false,
+    @SerialName("publicKey") val publicKey: String = "",
+    @SerialName("shortID") val shortId: String = "",
+    val spiderX: String = "/",
+)
+
+@Serializable
+data class SubscriptionConfig(
+    val id: String,
+    val name: String,
+    val url: String = "",
+    @SerialName("updatedAt") val updatedAt: Long = 0,
+    @SerialName("serverCount") val serverCount: Int = 0,
+    @SerialName("lastError") val lastError: String = "",
+)
+
+@Serializable
+data class PolicyConfig(
+    val type: String = "domain",
+    val value: String = "",
+    val action: String = "direct",
+)
+
+@Serializable
+data class ServerResult(
+    @SerialName("latencyMs") val latencyMs: Int = 0,
+    @SerialName("speedBps") val speedBps: Double = 0.0,
+    @SerialName("testedAt") val testedAt: Long = 0,
+)
+
+fun newId(): String = java.util.UUID.randomUUID().toString().replace("-", "").take(16)
+
+fun defaultServer(): ServerConfig = ServerConfig(id = newId())
