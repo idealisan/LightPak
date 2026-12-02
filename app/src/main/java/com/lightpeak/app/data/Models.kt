@@ -14,7 +14,17 @@ data class AppConfig(
     val subscriptions: List<SubscriptionConfig> = emptyList(),
     @SerialName("activeId") val activeId: String = "",
     val results: Map<String, ServerResult> = emptyMap(),
+    // Visible subscription groups; UNGROUPED is always included.
+    @SerialName("visibleGroups") val visibleGroups: Set<String> = emptySet(),
+    // Four-way routing mode: dest-whitelist / dest-blacklist / app-whitelist / app-blacklist.
+    @SerialName("routeMode") val routeMode: String = "dest-whitelist",
+    // none = 不做域名解析, resolve = 尝试解析为 IP.
+    @SerialName("domainResolution") val domainResolution: String = "none",
+    @SerialName("appWhitelist") val appWhitelist: Set<String> = emptySet(),
+    @SerialName("appBlacklist") val appBlacklist: Set<String> = emptySet(),
 )
+
+const val UNGROUPED_GROUP = "__ungrouped__"
 
 @Serializable
 data class GlobalConfig(

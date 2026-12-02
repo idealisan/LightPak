@@ -108,6 +108,8 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
     fun titleFor(entry: NavRoute): String = when (entry.kind) {
         "" -> titles[vm.selectedTab.value]
         "logs" -> "日志"
+        "group-filter" -> "订阅分组"
+        "route-policy" -> "路由策略"
         "domain" -> "域名策略"
         "dns" -> "DNS 预设"
         "server-edit" -> "编辑服务器"
@@ -305,8 +307,10 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
                                 ) { CupertinoText(spec.label) }
                             }
                         }
-                    } else if (route.kind in listOf("server-edit", "subscription-edit", "policy-edit") &&
-                        editSaveAction != null
+                    } else if (route.kind in listOf(
+                        "server-edit", "subscription-edit", "policy-edit",
+                        "group-filter", "route-policy",
+                    ) && editSaveAction != null
                     ) {
                         CupertinoButton(
                             onClick = { editSaveAction?.invoke() },
@@ -449,6 +453,8 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
                         3 -> PolicyScreen(vm, listState, bottomPadding, { nav -> push(nav) }, { menuActions = it }) { topBarActions = it }
                     }
                     "logs" -> LogScreen(vm, listState, bottomPadding) { menuActions = it }
+                    "group-filter" -> GroupFilterPage(vm, bottomPadding, { pop() }) { editSaveAction = it }
+                    "route-policy" -> RoutePolicyPage(vm, bottomPadding, { pop() }) { editSaveAction = it }
                     "domain", "dns" -> {
                         val spec = choiceSpecFor(current.kind)
                         ChoicePage(spec, choicePending ?: spec.current, bottomPadding) { choicePending = it }

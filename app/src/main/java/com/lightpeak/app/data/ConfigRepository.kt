@@ -52,7 +52,10 @@ class ConfigRepository(private val context: Context) {
      * 兼容旧版本与外部导入的配置：
      * - 空白 VLESS 节点迁移成直连节点，否则内核无法启动；
      * - 缺失/重复的 id 补全，否则按 id 的增删改会互相覆盖；
-     * - activeId 必须指向存在的节点。
+     * - activeId 必须指向存在的节点；
+     * - visibleGroups 强制包含 UNGROUPED_GROUP，并剔除已不存在的订阅分组 id；
+     * - routeMode / domainResolution 非法值回退到默认值；
+     * - domainResolution 同步到 global.domainStrategy，供未改动的 gobridge 使用。
      */
     private fun normalize(config: AppConfig): AppConfig {
         // 与 gobridge/protocols.go 中 needsAddr=true 的协议保持一致：
@@ -84,11 +87,46 @@ class ConfigRepository(private val context: Context) {
         } else {
             servers.firstOrNull()?.id ?: ""
         }
+        // 分组筛选：未分组始终可见；订阅分组 id 以 normalize 后的订阅列表为准，
+        // 避免外部导入或订阅删除后残留失效 id。
+        val subscriptionIds = subscriptions.map { it.id }.toSet()
+        val visibleGroups = config.visibleGroups
+            .filter { it == UNGROUPED_GROUP || it in subscriptionIds }
+            .toSet() + UNGROUPED_GROUP
+        val routeMode = if (config.routeMode in VALID_ROUTE_MODES) {
+            config.routeMode
+        } else {
+            DEFAULT_ROUTE_MODE
+        }
+        val domainResolution = if (config.domainResolution in VALID_DOMAIN_RESOLUTIONS) {
+            config.domainResolution
+        } else {
+            DEFAULT_DOMAIN_RESOLUTION
+        }
+        // 新 UI 用 domainResolution（不做解析 / 尝试解析为 IP），gobridge 仍读
+        // global.domainStrategy（asis / IPIfNonMatch）。在 Kotlin 侧同步，避免改
+        // 预构建 AAR；domainResolution 是唯一来源，非法值已回退为 none。
+        val global = config.global.copy(
+            domainStrategy = if (domainResolution == "resolve") "ipifnonmatch" else "asis",
+        )
         return config.copy(
+            global = global,
             servers = servers,
             subscriptions = subscriptions,
             activeId = activeId,
+            visibleGroups = visibleGroups,
+            routeMode = routeMode,
+            domainResolution = domainResolution,
         )
+    }
+
+    companion object {
+        private const val DEFAULT_ROUTE_MODE = "dest-whitelist"
+        private const val DEFAULT_DOMAIN_RESOLUTION = "none"
+        private val VALID_ROUTE_MODES = setOf(
+            "dest-whitelist", "dest-blacklist", "app-whitelist", "app-blacklist",
+        )
+        private val VALID_DOMAIN_RESOLUTIONS = setOf("none", "resolve")
     }
 
     /** 空 id 或重复 id 都换成新的，保证列表内 id 唯一。 */

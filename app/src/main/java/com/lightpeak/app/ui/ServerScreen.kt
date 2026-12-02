@@ -17,12 +17,18 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import com.lightpeak.app.data.ServerConfig
+import com.lightpeak.app.data.UNGROUPED_GROUP
 import com.lightpeak.app.vm.MainViewModel
+import io.github.robinpcrd.cupertino.CupertinoText
 import io.github.robinpcrd.cupertino.ExperimentalCupertinoApi
 import io.github.robinpcrd.cupertino.icons.CupertinoIcons
 import io.github.robinpcrd.cupertino.icons.filled.CheckmarkCircle
+import io.github.robinpcrd.cupertino.section.link
 import io.github.robinpcrd.cupertino.section.section
-import io.github.robinpcrd.cupertino.theme.CupertinoTheme
+import io.github.robinpcrd.cupertino.section.sectionTitle
+
+private fun ServerConfig.groupId(): String = subscriptionId.ifBlank { UNGROUPED_GROUP }
 
 @OptIn(ExperimentalCupertinoApi::class)
 @Composable
@@ -36,33 +42,37 @@ fun ServerScreen(
 ) {
     val config by vm.config.collectAsState()
     val servers = config.servers
+    val visibleGroups = config.visibleGroups
     val activeId = config.activeId
+    // All list-wide operations (test-all, select-all, batch actions) work on
+    // this filtered set only; hidden groups never participate.
+    val visibleServers = remember(servers, visibleGroups) {
+        servers.filter { it.groupId() in visibleGroups }
+    }
     val clipboard = LocalClipboardManager.current
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     val testStates by vm.testStates.collectAsState()
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(servers, activeId, selectionMode, selectedIds) {
+    LaunchedEffect(servers, visibleServers, visibleGroups, activeId, selectionMode, selectedIds) {
         onRegisterActions(
             buildList {
                 if (selectionMode) {
-                    add(MenuActionSpec(if (selectedIds.size == servers.size) "取消全选" else "全选") {
-                        selectedIds = if (selectedIds.size == servers.size) {
+                    add(MenuActionSpec(if (selectedIds.size == visibleServers.size) "取消全选" else "全选") {
+                        selectedIds = if (selectedIds.size == visibleServers.size) {
                             emptySet()
                         } else {
-                            servers.map { it.id }.toSet()
+                            visibleServers.map { it.id }.toSet()
                         }
                     })
                     add(MenuActionSpec("测速选中节点（${selectedIds.size}）") {
                         scope.launch {
-                            servers.filter { it.id in selectedIds }.forEach { server ->
-                                vm.testServer(server)
-                            }
+                            vm.testServers(visibleServers.filter { it.id in selectedIds })
                         }
                     })
                     add(MenuActionSpec("复制选中节点分享链接（${selectedIds.size}）") {
-                        val text = vm.shareServers(servers.filter { it.id in selectedIds })
+                        val text = vm.shareServers(visibleServers.filter { it.id in selectedIds })
                         if (text.isNotBlank()) clipboard.setText(AnnotatedString(text))
                     })
                     add(MenuActionSpec("删除选中节点（${selectedIds.size}）", destructive = true, skipConfirm = true) {
@@ -76,27 +86,21 @@ fun ServerScreen(
                         selectionMode = true
                         selectedIds = emptySet()
                     })
-                    add(MenuActionSpec("一键测速（全部 ${servers.size} 个节点）") {
-                        scope.launch {
-                            servers.forEach { server ->
-                                vm.testServer(server)
-                            }
-                        }
+                    add(MenuActionSpec("一键测速（全部 ${visibleServers.size} 个节点）") {
+                        scope.launch { vm.testServers(visibleServers) }
                     })
                     add(MenuActionSpec("从剪贴板导入节点 / 分享链接") {
                         clipboard.getText()?.text?.let { text ->
                             if (text.isNotBlank()) vm.importText(text)
                         }
                     })
-                    servers.firstOrNull { it.id == activeId }?.let { active ->
-                        add(MenuActionSpec("编辑当前节点") { onNavigate(NavRoute("server-edit", id = active.id)) })
-                        add(MenuActionSpec("测速当前节点") {
-                            scope.launch { vm.testServer(active) }
+                    // The active node is guaranteed to be visible (the VM
+                    // clears it when its group is unchecked). Test/share/delete
+                    // of a single node now live in the row's swipe menu.
+                    visibleServers.firstOrNull { it.id == activeId }?.let { active ->
+                        add(MenuActionSpec("编辑当前节点") {
+                            onNavigate(NavRoute("server-edit", id = active.id))
                         })
-                        add(MenuActionSpec("复制当前节点分享链接") {
-                            clipboard.setText(AnnotatedString(vm.shareServer(active)))
-                        })
-                        add(MenuActionSpec("删除当前节点", destructive = true, skipConfirm = true) { vm.requestRemoveServer(active.id) })
                     }
                 }
             },
@@ -125,46 +129,78 @@ fun ServerScreen(
         overscrollEffect = overscroll,
     ) {
         section {
-            if (servers.isEmpty()) {
-                labeledRow("列表", "还没有服务器")
-            } else {
-                servers.forEach { server ->
-                    val active = server.id == activeId
-                    val title = server.name.ifBlank {
-                        "${server.protocol} · ${server.address.ifBlank { "未命名" }}"
+            link(
+                onClick = { onNavigate(NavRoute("group-filter")) },
+                title = { CupertinoText("订阅分组") },
+                caption = { CupertinoText("已选 ${visibleGroups.size} 个") },
+            )
+        }
+
+        if (visibleServers.isEmpty()) {
+            section {
+                labeledRow(
+                    "列表",
+                    if (servers.isEmpty()) "还没有服务器" else "没有可见节点，请在订阅分组中勾选",
+                )
+            }
+        } else {
+            val byGroup = visibleServers.groupBy { it.groupId() }
+            // Subscription order first, ungrouped pinned at the end.
+            val groups = buildList {
+                config.subscriptions.forEach { subscription ->
+                    if (subscription.id in visibleGroups) {
+                        add(subscription.id to subscription.name.ifBlank { "未命名订阅" })
                     }
-                    val result = config.results[server.id]
-                    val testState = testStates[server.id]
-                    val base = "${server.protocol.uppercase()} ${server.address}:${server.port}"
-                    val captionText = when {
-                        testState?.running == true -> "$base · 测速中…"
-                        testState?.failed == true -> "$base · 测速失败"
-                        result != null && (result.latencyMs > 0 || result.speedBps > 0) -> {
-                            val parts = buildList {
-                                if (result.latencyMs > 0) add("${result.latencyMs} ms")
-                                if (result.speedBps > 0) add(formatSpeedUi(result.speedBps))
+                }
+                if (UNGROUPED_GROUP in visibleGroups) add(UNGROUPED_GROUP to "未分组")
+            }
+            groups.forEach { (groupId, groupName) ->
+                val groupServers = byGroup[groupId].orEmpty()
+                if (groupServers.isEmpty()) return@forEach
+                section(title = { CupertinoText(groupName.sectionTitle()) }) {
+                    groupServers.forEach { server ->
+                        val active = server.id == activeId
+                        val title = server.name.ifBlank {
+                            "${server.protocol} · ${server.address.ifBlank { "未命名" }}"
+                        }
+                        val result = config.results[server.id]
+                        val testState = testStates[server.id]
+                        val base = "${server.protocol.uppercase()} ${server.address}:${server.port}"
+                        val captionText = when {
+                            testState?.running == true -> "$base · 测速中…"
+                            testState?.failed == true -> "$base · 测速失败"
+                            result != null && (result.latencyMs > 0 || result.speedBps > 0) -> {
+                                val parts = buildList {
+                                    if (result.latencyMs > 0) add("${result.latencyMs} ms")
+                                    if (result.speedBps > 0) add(formatSpeedUi(result.speedBps))
+                                }
+                                "$base · ${parts.joinToString(" / ")}"
                             }
-                            "$base · ${parts.joinToString(" / ")}"
+                            else -> base
                         }
-                        else -> base
-                    }
-                    if (selectionMode) {
-                        selectableRow(
-                            title = title,
-                            caption = captionText,
-                            checked = server.id in selectedIds,
-                        ) { checked ->
-                            selectedIds = if (checked) selectedIds + server.id else selectedIds - server.id
+                        if (selectionMode) {
+                            selectableRow(
+                                title = title,
+                                caption = captionText,
+                                checked = server.id in selectedIds,
+                            ) { checked ->
+                                selectedIds = if (checked) selectedIds + server.id else selectedIds - server.id
+                            }
+                        } else {
+                            swipeableServerRow(
+                                title = title,
+                                caption = captionText,
+                                active = active,
+                                activeIcon = CupertinoIcons.Filled.CheckmarkCircle,
+                                itemKey = server.id,
+                                scrollableState = listState,
+                                onSetActive = { vm.setActive(server.id) },
+                                onEdit = { onNavigate(NavRoute("server-edit", id = server.id)) },
+                                onTest = { scope.launch { vm.testServer(server) } },
+                                onShare = { clipboard.setText(AnnotatedString(vm.shareServer(server))) },
+                                onDelete = { vm.requestRemoveServer(server.id) },
+                            )
                         }
-                    } else {
-                        setActiveOrEditRow(
-                            title = title,
-                            caption = captionText,
-                            active = active,
-                            activeIcon = CupertinoIcons.Filled.CheckmarkCircle,
-                            onSetActive = { vm.setActive(server.id) },
-                            onEdit = { onNavigate(NavRoute("server-edit", id = server.id)) },
-                        )
                     }
                 }
             }

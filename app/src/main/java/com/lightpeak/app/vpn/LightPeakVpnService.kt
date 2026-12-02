@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.TrafficStats
 import android.net.VpnService
 import android.os.Build
@@ -15,6 +16,7 @@ import java.util.Locale
 import androidx.core.app.NotificationCompat
 import com.lightpeak.app.MainActivity
 import com.lightpeak.app.R
+import com.lightpeak.app.data.AppConfig
 import com.lightpeak.app.data.ConfigRepository
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -111,8 +113,7 @@ class LightPeakVpnService : VpnService() {
                 .addAddress("10.111.222.2", 30)
                 .addRoute("0.0.0.0", 0)
                 .addRoute("::", 0)
-                // 本应用绕过隧道，xray 出方向 socket 不会回环进 TUN。
-                .addDisallowedApplication(packageName)
+            configureAppFilter(builder, config)
             when (config.global.dnsPreset) {
                 "ali" -> {
                     builder.addDnsServer("223.5.5.5")
@@ -147,6 +148,53 @@ class LightPeakVpnService : VpnService() {
         if (speedEnabled) speedHandler.post(speedRunnable)
         else getSystemService(NotificationManager::class.java)
             .notify(FOREGROUND_ID, buildNotification(statusText(wantVpn, wantProxy)))
+    }
+
+    /**
+     * 按 routeMode 设置 TUN 的应用过滤。Android 的 Builder 只允许 allowed / disallowed
+     * 二选一，混用会抛 UnsupportedOperationException，因此：
+     * - app-whitelist：只对名单调 addAllowedApplication，并剔除本应用自身（不在 allowed
+     *   集合中的应用天然绕过 TUN，同样避免回环）；名单为空时退化为只 disallow 自身；
+     * - app-blacklist：名单与本应用一起 disallow，按 Set 去重；
+     * - dest-*：不做应用过滤，只让本应用绕过 TUN。
+     */
+    private fun configureAppFilter(builder: Builder, config: AppConfig) {
+        when (config.routeMode) {
+            "app-whitelist" -> {
+                val allowed = config.appWhitelist - packageName
+                var added = 0
+                allowed.forEach { pkg ->
+                    if (builder.tryAddAllowed(pkg)) added++
+                }
+                if (added == 0) {
+                    // 不能用空的 allowed 集合：那会把本应用也纳入隧道导致回环。
+                    builder.tryAddDisallowed(packageName)
+                }
+            }
+            "app-blacklist" -> {
+                (config.appBlacklist + packageName).forEach { pkg ->
+                    builder.tryAddDisallowed(pkg)
+                }
+            }
+            else -> builder.tryAddDisallowed(packageName)
+        }
+    }
+
+    /** 卸载/禁用期内不存在的包直接跳过，避免整个 VPN 起不来。 */
+    private fun Builder.tryAddAllowed(packageName: String): Boolean = try {
+        addAllowedApplication(packageName)
+        true
+    } catch (e: PackageManager.NameNotFoundException) {
+        XrayController.emit("应用 $packageName 未安装，已跳过白名单")
+        false
+    }
+
+    private fun Builder.tryAddDisallowed(packageName: String) {
+        try {
+            addDisallowedApplication(packageName)
+        } catch (e: PackageManager.NameNotFoundException) {
+            XrayController.emit("应用 $packageName 未安装，已跳过黑名单")
+        }
     }
 
     private fun stopAll() {

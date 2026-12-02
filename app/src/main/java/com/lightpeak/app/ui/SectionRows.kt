@@ -1,12 +1,15 @@
 package com.lightpeak.app.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -31,10 +34,14 @@ import androidx.compose.ui.unit.dp
 import io.github.robinpcrd.cupertino.CupertinoCheckBox
 import io.github.robinpcrd.cupertino.CupertinoDropdownMenu
 import io.github.robinpcrd.cupertino.CupertinoIcon
+import io.github.robinpcrd.cupertino.CupertinoSwipeBox
 import io.github.robinpcrd.cupertino.CupertinoText
 import io.github.robinpcrd.cupertino.ExperimentalCupertinoApi
+import io.github.robinpcrd.cupertino.InternalCupertinoApi
 import io.github.robinpcrd.cupertino.MenuPickerAction
 import io.github.robinpcrd.cupertino.section.CupertinoSectionDefaults
+import io.github.robinpcrd.cupertino.swipebox.CupertinoSwipeBoxItem
+import io.github.robinpcrd.cupertino.swipebox.rememberCupertinoSwipeBoxState
 import io.github.robinpcrd.cupertino.icons.CupertinoIcons
 import io.github.robinpcrd.cupertino.icons.outlined.CheckmarkCircle
 import io.github.robinpcrd.cupertino.section.LazySectionScope
@@ -139,10 +146,87 @@ fun LazySectionScope.actionRow(
 }
 
 /**
- * Server row: tapping the main area selects the server as the active node,
- * while tapping the chevron on the right opens its edit page. Keeps the same
- * two-line visual as the other rows.
+ * Visual content of a server row: the left area activates the server as the
+ * active node, the chevron on the right opens its edit page.
  */
+@OptIn(ExperimentalCupertinoApi::class)
+@Composable
+private fun ServerRowContent(
+    title: String,
+    caption: String,
+    active: Boolean,
+    activeIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    modifier: Modifier = Modifier,
+    onSetActive: () -> Unit,
+    onEdit: () -> Unit,
+) {
+    // Same geometry as a subscription item: section padding (8dp each side)
+    // plus 36dp of content (20dp title + 16dp caption) = 143px. Both text
+    // lines are pinned to fixed heights so Latin/CJK glyph metrics cannot
+    // change the layout; the caption is centred in its box, reproducing the
+    // visual gap the CJK subscription captions get from taller glyphs.
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                // No ripple: the default indication draws a rounded
+                // highlight box around just the two text lines.
+                .clickable(
+                    interactionSource = null,
+                    indication = null,
+                    onClick = onSetActive,
+                ),
+        ) {
+            Row(
+                modifier = Modifier.height(20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (active && activeIcon != null) {
+                    Box(modifier = Modifier.width(16.dp)) {
+                        CupertinoIcon(
+                            imageVector = activeIcon,
+                            tint = CupertinoTheme.colorScheme.accent,
+                            contentDescription = "当前节点",
+                            modifier = Modifier.size(12.dp),
+                        )
+                    }
+                }
+                CupertinoText(title, maxLines = 1)
+            }
+            Box(
+                modifier = Modifier.height(16.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                CupertinoText(
+                    caption,
+                    modifier = Modifier.offset(y = 2.dp),
+                    maxLines = 1,
+                    style = CupertinoTheme.typography.body.copy(
+                        fontSize = CupertinoTheme.typography.body.fontSize * 2f / 3f,
+                    ),
+                    color = CupertinoTheme.colorScheme.secondaryLabel,
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clickable(
+                    interactionSource = null,
+                    indication = null,
+                    onClick = onEdit,
+                ),
+            contentAlignment = Alignment.CenterEnd,
+        ) {
+            CupertinoSectionDefaults.LabelChevron()
+        }
+    }
+}
+
+/** Server row without swipe actions (used before the group-filter feature). */
 @OptIn(ExperimentalCupertinoApi::class)
 fun LazySectionScope.setActiveOrEditRow(
     title: String,
@@ -152,72 +236,90 @@ fun LazySectionScope.setActiveOrEditRow(
     onSetActive: () -> Unit,
     onEdit: () -> Unit,
 ) {
-    // Same geometry as a subscription item: section padding (8dp each side)
-    // plus 36dp of content (20dp title + 16dp caption) = 143px. Both text
-    // lines are pinned to fixed heights so Latin/CJK glyph metrics cannot
-    // change the layout; the caption is centred in its box, reproducing the
-    // visual gap the CJK subscription captions get from taller glyphs.
     item { padding ->
-        Row(
-            modifier = Modifier
-                .padding(padding)
-                .fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    // No ripple: the default indication draws a rounded
-                    // highlight box around just the two text lines.
-                    .clickable(
-                        interactionSource = null,
-                        indication = null,
-                        onClick = onSetActive,
-                    ),
-            ) {
-                Row(
-                    modifier = Modifier.height(20.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (active && activeIcon != null) {
-                        Box(modifier = Modifier.width(16.dp)) {
-                            CupertinoIcon(
-                                imageVector = activeIcon,
-                                tint = CupertinoTheme.colorScheme.accent,
-                                contentDescription = "当前节点",
-                                modifier = Modifier.size(12.dp),
-                            )
-                        }
-                    }
-                    CupertinoText(title, maxLines = 1)
-                }
-                Box(
-                    modifier = Modifier.height(16.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    CupertinoText(
-                        caption,
-                        modifier = Modifier.offset(y = 2.dp),
-                        maxLines = 1,
-                        style = CupertinoTheme.typography.body.copy(
-                            fontSize = CupertinoTheme.typography.body.fontSize * 2f / 3f,
-                        ),
-                        color = CupertinoTheme.colorScheme.secondaryLabel,
+        ServerRowContent(
+            title = title,
+            caption = caption,
+            active = active,
+            activeIcon = activeIcon,
+            modifier = Modifier.padding(padding),
+            onSetActive = onSetActive,
+            onEdit = onEdit,
+        )
+    }
+}
+
+/**
+ * Server row with iOS-style trailing swipe actions: 测速 / 分享 / 删除.
+ * Editing is deliberately not a swipe action — it stays on the chevron.
+ *
+ * @param scrollableState the enclosing list state, so only one row can be
+ *   swiped open at a time and scrolling dismisses it.
+ */
+@OptIn(
+    ExperimentalFoundationApi::class,
+    ExperimentalCupertinoApi::class,
+    InternalCupertinoApi::class,
+)
+fun LazySectionScope.swipeableServerRow(
+    title: String,
+    caption: String,
+    active: Boolean,
+    activeIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    itemKey: Any? = null,
+    scrollableState: ScrollableState? = null,
+    onSetActive: () -> Unit,
+    onEdit: () -> Unit,
+    onTest: () -> Unit,
+    onShare: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    item(key = itemKey) {
+        val swipeState = rememberCupertinoSwipeBoxState(
+            key = itemKey ?: title,
+            scrollableState = scrollableState,
+        )
+        CupertinoSwipeBox(
+            state = swipeState,
+            itemWidth = 72.dp,
+            height = 52.dp,
+            // A full swipe would trigger delete/share by accident; only tap
+            // on an exposed action button performs the operation.
+            startToEndFullSwipeEnabled = false,
+            endToStartFullSwipeEnabled = false,
+            actionItemBuilder = {
+                end(key = "test", onClick = onTest) {
+                    CupertinoSwipeBoxItem(
+                        color = CupertinoTheme.colorScheme.accent,
+                        onClick = onTest,
+                        label = "测速",
                     )
                 }
-            }
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clickable(
-                        interactionSource = null,
-                        indication = null,
-                        onClick = onEdit,
-                    ),
-                contentAlignment = Alignment.CenterEnd,
-            ) {
-                CupertinoSectionDefaults.LabelChevron()
-            }
+                end(key = "share", onClick = onShare) {
+                    CupertinoSwipeBoxItem(
+                        color = Color(0xFF8E8E93),
+                        onClick = onShare,
+                        label = "分享",
+                    )
+                }
+                end(key = "delete", onClick = onDelete) {
+                    CupertinoSwipeBoxItem(
+                        color = Color(0xFFFF3B30),
+                        onClick = onDelete,
+                        label = "删除",
+                    )
+                }
+            },
+        ) {
+            ServerRowContent(
+                title = title,
+                caption = caption,
+                active = active,
+                activeIcon = activeIcon,
+                modifier = Modifier.fillMaxSize(),
+                onSetActive = onSetActive,
+                onEdit = onEdit,
+            )
         }
     }
 }

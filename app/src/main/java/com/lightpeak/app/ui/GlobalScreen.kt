@@ -53,6 +53,7 @@ fun GlobalScreen(
     var showPortDialog by remember { mutableStateOf(false) }
     var showLanAlert by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val haptic = rememberSwitchHaptic()
     val notificationLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
@@ -84,12 +85,13 @@ fun GlobalScreen(
             labeledRow("下载", formatSpeed(vm.downSpeed.value))
             switch(
                 checked = vm.vpnConnected.value,
-                onCheckedChange = { onToggleVpn() },
+                onCheckedChange = { haptic(); onToggleVpn() },
                 title = { CupertinoText("启用 VPN") },
             )
             switch(
                 checked = global.speedNotification,
                 onCheckedChange = { checked ->
+                    haptic()
                     val needsPermission = checked &&
                         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                         ContextCompat.checkSelfPermission(
@@ -114,22 +116,10 @@ fun GlobalScreen(
         }
 
         section(title = { CupertinoText("路由".sectionTitle()) }) {
-            switch(
-                checked = global.routeCn,
-                onCheckedChange = { checked -> vm.updateGlobal { cfg -> cfg.copy(routeCn = checked) } },
-                title = { CupertinoText("绕过大陆") },
-            )
-            switch(
-                checked = global.routeAds,
-                onCheckedChange = { checked -> vm.updateGlobal { cfg -> cfg.copy(routeAds = checked) } },
-                title = { CupertinoText("屏蔽广告") },
-            )
             link(
-                onClick = { onNavigate("domain") },
-                title = { CupertinoText("域名策略") },
-                caption = {
-                    CupertinoText(if (global.domainStrategy == "ipifnonmatch") "IPIfNonMatch" else "AsIs")
-                },
+                onClick = { onNavigate("route-policy") },
+                title = { CupertinoText("路由策略") },
+                caption = { CupertinoText(routeModeSummary(config.routeMode)) },
             )
             link(
                 onClick = { onNavigate("dns") },
@@ -150,6 +140,7 @@ fun GlobalScreen(
             switch(
                 checked = global.proxyEnabled,
                 onCheckedChange = { checked ->
+                    haptic()
                     if (checked && config.servers.isEmpty()) vm.noServerAlert.value = true
                     else vm.setProxyEnabled(checked)
                 },
@@ -158,6 +149,7 @@ fun GlobalScreen(
             switch(
                 checked = global.allowLan,
                 onCheckedChange = { checked ->
+                    haptic()
                     if (checked) showLanAlert = true else vm.setAllowLan(false)
                 },
                 enabled = global.proxyEnabled,
@@ -220,6 +212,15 @@ fun GlobalScreen(
             },
         )
     }
+}
+
+/** Short caption shown on the 路由策略 entry row in the global settings. */
+private fun routeModeSummary(mode: String): String = when (mode) {
+    "dest-whitelist" -> "按目标地址白名单"
+    "dest-blacklist" -> "按目标地址黑名单"
+    "app-whitelist" -> "按 APP 白名单"
+    "app-blacklist" -> "按 APP 黑名单"
+    else -> "按目标地址白名单"
 }
 
 private fun formatBytes(value: Long): String {

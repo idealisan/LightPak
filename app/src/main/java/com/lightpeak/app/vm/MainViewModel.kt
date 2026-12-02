@@ -17,6 +17,7 @@ import com.lightpeak.app.data.ServerResult
 import com.lightpeak.app.data.defaultServer
 import com.lightpeak.app.data.newId
 import com.lightpeak.app.data.SubscriptionConfig
+import com.lightpeak.app.data.UNGROUPED_GROUP
 import com.lightpeak.app.vpn.LightPeakVpnService
 import com.lightpeak.app.vpn.VpnState
 import com.lightpeak.app.vpn.XrayController
@@ -143,6 +144,65 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun updateGlobal(block: (GlobalConfig) -> GlobalConfig) {
         saveConfig(_config.value.copy(global = block(_config.value.global)))
         applyServiceFlags()
+    }
+
+    // ---- Subscription group filtering (需求一) ----
+
+    /** Server ids that belong to a currently visible group. */
+    val visibleServerIds: Set<String>
+        get() = _config.value.servers
+            .filter { server ->
+                val group = server.subscriptionId.ifBlank { UNGROUPED_GROUP }
+                group in _config.value.visibleGroups
+            }
+            .map { it.id }
+            .toSet()
+
+    /**
+     * Persist visible groups. UNGROUPED is forced in, and the active node is
+     * cleared if its group is no longer visible (active node must be visible).
+     */
+    fun setVisibleGroups(groups: Set<String>) {
+        val current = _config.value
+        val next = (groups + UNGROUPED_GROUP).intersect(
+            current.subscriptions.map { it.id } + UNGROUPED_GROUP
+        )
+        val active = current.servers.firstOrNull { it.id == current.activeId }
+        val activeGroup = active?.subscriptionId?.ifBlank { UNGROUPED_GROUP }
+        val nextActiveId = if (activeGroup != null && activeGroup in next) current.activeId else ""
+        saveConfig(current.copy(visibleGroups = next, activeId = nextActiveId))
+        if (nextActiveId.isEmpty() && (current.global.tunEnabled || current.global.proxyEnabled)) {
+            // Active node cleared: stop services so UI and runtime stay consistent.
+            applyServiceFlags()
+        }
+    }
+
+    // ---- Routing policy (需求二/三) ----
+
+    fun setRouteMode(mode: String) {
+        val valid = setOf("dest-whitelist", "dest-blacklist", "app-whitelist", "app-blacklist")
+        if (mode !in valid) return
+        saveConfig(_config.value.copy(routeMode = mode))
+    }
+
+    fun setDomainResolution(value: String) {
+        if (value !in setOf("none", "resolve")) return
+        saveConfig(_config.value.copy(domainResolution = value))
+    }
+
+    fun setAppWhitelist(packages: Set<String>) {
+        saveConfig(_config.value.copy(appWhitelist = packages))
+    }
+
+    fun setAppBlacklist(packages: Set<String>) {
+        saveConfig(_config.value.copy(appBlacklist = packages))
+    }
+
+    /** Speed-test all given servers serially; returns the number succeeded. */
+    suspend fun testServers(servers: List<ServerConfig>): Int = withContext(Dispatchers.IO) {
+        var ok = 0
+        servers.forEach { if (testServer(it)) ok++ }
+        ok
     }
 
     private fun applyServiceFlags() {

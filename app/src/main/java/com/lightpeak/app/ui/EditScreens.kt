@@ -97,6 +97,7 @@ fun ServerEditScreen(
     var error by remember(serverId) { mutableStateOf<String?>(null) }
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
+    val haptic = rememberSwitchHaptic()
 
     fun save() {
         val protocol = draft.protocol.trim().ifBlank { "vless" }
@@ -225,7 +226,7 @@ fun ServerEditScreen(
                         }, onPick = onPick)
                         switch(
                             checked = draft.allowInsecure,
-                            onCheckedChange = { draft = draft.copy(allowInsecure = it) },
+                            onCheckedChange = { haptic(); draft = draft.copy(allowInsecure = it) },
                             title = { CupertinoText("允许不安全证书") },
                         )
                     }
@@ -245,7 +246,7 @@ fun ServerEditScreen(
                 labeledField("ALPN（逗号分隔）", draft.alpn) { draft = draft.copy(alpn = it.trim()) }
                 switch(
                     checked = draft.allowInsecure,
-                    onCheckedChange = { draft = draft.copy(allowInsecure = it) },
+                    onCheckedChange = { haptic(); draft = draft.copy(allowInsecure = it) },
                     title = { CupertinoText("允许不安全证书") },
                 )
             }
@@ -306,6 +307,8 @@ fun SubscriptionEditScreen(
     var url by remember(subscriptionId) { mutableStateOf(original?.url ?: "") }
     var error by remember(subscriptionId) { mutableStateOf<String?>(null) }
     val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    var testing by remember(subscriptionId) { mutableStateOf(false) }
 
     fun save() {
         if (url.isBlank()) {
@@ -336,6 +339,24 @@ fun SubscriptionEditScreen(
             actionRow("复制订阅地址") { clipboard.setText(AnnotatedString(url)) }
         }
         if (original != null) {
+            section(title = { CupertinoText("节点操作".sectionTitle()) }) {
+                val nodes = config.servers.filter { it.subscriptionId == subscriptionId }
+                actionRow(
+                    label = if (testing) "测速中…" else "测速本订阅节点",
+                    caption = if (nodes.isEmpty()) "该订阅暂无节点" else "共 ${nodes.size} 个节点",
+                ) {
+                    if (testing || nodes.isEmpty()) return@actionRow
+                    testing = true
+                    scope.launch {
+                        try {
+                            // 串行测速：等上一个节点完成再测下一个，避免互相抢带宽。
+                            nodes.forEach { vm.testServer(it) }
+                        } finally {
+                            testing = false
+                        }
+                    }
+                }
+            }
             section(title = { CupertinoText("更新订阅".sectionTitle()) }) {
                 actionRow("更新订阅") { vm.updateSubscription(subscriptionId) }
                 labeledRow(
