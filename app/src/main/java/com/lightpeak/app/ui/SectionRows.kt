@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -136,21 +137,27 @@ fun LazySectionScope.setActiveOrEditRow(
     onSetActive: () -> Unit,
     onEdit: () -> Unit,
 ) {
-    // Standard link row: whole left side sets the active node, while the
-    // trailing chevron is a separate click target that opens the editor.
-    link(
-        onClick = onSetActive,
-        // The checkmark stays in the first title line instead of link's icon
-        // slot: the icon slot adds extra row height and makes server rows
-        // taller than subscription rows.
-        // Like subscription rows, both lines live in the title slot because
-        // link's caption slot is a single right-aligned value, not a subtitle.
-        title = {
-            // Pin both lines to fixed heights so the row height never depends
-            // on the glyph metrics of the text (Latin captions otherwise
-            // measure shorter than CJK ones). 20dp + 16dp matches a standard
-            // subscription row at 143px.
-            Column {
+    // Custom two-line row, laid out to match the subscription list's item:
+    // a small gap between the title and caption, whole left side sets the
+    // active node, right chevron opens the editor.
+    item { padding ->
+        Row(
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 52.dp)
+                    .clickable(onClick = onSetActive),
+            ) {
+                // Same vertical rhythm as a subscription row: title line then
+                // caption line, back to back with no extra gap. The fixed
+                // heights replace the CJK glyph height the subscription
+                // captions get for free, so the total stays 143px with Latin
+                // captions too.
                 Row(
                     modifier = Modifier.height(20.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -167,6 +174,7 @@ fun LazySectionScope.setActiveOrEditRow(
                     }
                     CupertinoText(title, maxLines = 1)
                 }
+                Spacer(modifier = Modifier.height(5.dp))
                 Box(modifier = Modifier.height(16.dp)) {
                     CupertinoText(
                         caption,
@@ -178,18 +186,16 @@ fun LazySectionScope.setActiveOrEditRow(
                     )
                 }
             }
-        },
-        trailingIcon = {
             Box(
                 modifier = Modifier
-                    .size(32.dp)
+                    .size(48.dp)
                     .clickable(onClick = onEdit),
                 contentAlignment = Alignment.CenterEnd,
             ) {
                 CupertinoSectionDefaults.LabelChevron()
             }
-        },
-    )
+        }
+    }
 }
 
 /** A row used in multi-select mode: whole row toggles, checkbox reflects the state. */
