@@ -40,6 +40,7 @@
 
 - **UI 组件一律使用 compose-cupertino**（`io.github.robinpcrd:cupertino`，版本固定在 `gradle/libs.versions.toml`），不要自绘控件，也不要用 Material 3 默认组件外观。
 - 页面结构：`CupertinoTheme` → `CupertinoScaffold` → `CupertinoTopAppBar` + `CupertinoNavigationBar`（五个 tab：全局 / 服务器 / 订阅 / 策略 / 日志）+ LazyColumn 的 `section { link / switch }` DSL。
+- **日志入口的例外**：用户已明确要求把「日志」从底部 tab 移到「全局」页的二级入口（全局页「查看日志」link），底部导航现在是四个 tab（全局/服务器/订阅/策略）。这不是遗漏，不要擅自加回第五个 tab。
 - 遵循 Apple HIG：Large Title、分组列表、iOS Switch、44pt 触控目标、`sp` 字体缩放（Dynamic Type）、深色模式、安全区与横竖屏。
 - SF Pro / SF Symbols 不可直接分发：使用库自带的 `CupertinoIcons` 矢量图标，保持单色与 filled 选中态。
 - `CupertinoScaffold` 已提供顶栏/底栏的模糊与半透明效果（近似 Liquid Glass），不要自己再套一层。
