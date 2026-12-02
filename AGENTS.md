@@ -52,6 +52,14 @@
 - **禁止靠截图肉眼估算坐标**去点击；截图只用于确认状态/结果，不用于决定点击位置。看图找坐标不可靠，曾导致反复点错位置、误判功能失效。
 - 典型流程：`uiautomator dump` → 从 XML 解析目标文本的 `bounds` 或 `clickable` 元素的 `bounds` → 算中心点 → `input tap` → 再 dump 确认结果。
 
+## UI 布局测量：截图 + Python 虚拟环境像素分析
+
+- **测量视觉几何（行高、item 高度、两行文字之间的空白、位置）必须用截图像素扫描，不要只看 `uiautomator` 的 `bounds`**。View bounds 包含字体 ascent/descent 和 padding，不等于用户看到的字形墨迹；曾因此把「两行紧挨」误判成布局一致，反复查不出间距和高度差异。
+- 用途分工：`uiautomator dump` 只用于**定位点击坐标**和确认状态；**像素扫描**用于**测量布局数值**。两者不能互相替代。
+- 具体做法：`adb exec-out screencap -p > TMP/xxx.png`，用 Python 逐行统计深色像素得到文字墨迹区间、扫描统一颜色的细线（分隔线约 `(199,199,201)`）得到 item 边界，再算相邻边界差得到真实高度和间距。改布局后重新截图复测，直到与目标页的数值对齐。
+- **Python 依赖一律装在项目内 `TMP/.venv` 虚拟环境**：`python3 -m venv TMP/.venv` → `TMP/.venv/bin/pip install <包>` → 用 `TMP/.venv/bin/python` 运行。**绝对禁止用 `--break-system-packages` 或直接 `pip install` 污染系统 Python**；macOS 上系统 Python 受 PEP 668 保护，硬装会破坏系统环境。
+- 虚拟环境和截图都在 `TMP/`（已 gitignore），不进版本库；任务结束前不要删。
+
 ## 内核与配置兼容
 
 - xray-core 以库形式嵌入（gomobile AAR），与 Kotlin 同进程；配置 JSON 字段与 sun-ray 的 `~/sunray.json` 保持兼容。
