@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -137,9 +137,11 @@ fun LazySectionScope.setActiveOrEditRow(
     onSetActive: () -> Unit,
     onEdit: () -> Unit,
 ) {
-    // Custom two-line row, laid out to match the subscription list's item:
-    // a small gap between the title and caption, whole left side sets the
-    // active node, right chevron opens the editor.
+    // Same geometry as a subscription item: section padding (8dp each side)
+    // plus 36dp of content (20dp title + 16dp caption) = 143px. Both text
+    // lines are pinned to fixed heights so Latin/CJK glyph metrics cannot
+    // change the layout; the caption is centred in its box, reproducing the
+    // visual gap the CJK subscription captions get from taller glyphs.
     item { padding ->
         Row(
             modifier = Modifier
@@ -150,14 +152,8 @@ fun LazySectionScope.setActiveOrEditRow(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 52.dp)
                     .clickable(onClick = onSetActive),
             ) {
-                // Same vertical rhythm as a subscription row: title line then
-                // caption line, back to back with no extra gap. The fixed
-                // heights replace the CJK glyph height the subscription
-                // captions get for free, so the total stays 143px with Latin
-                // captions too.
                 Row(
                     modifier = Modifier.height(20.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -174,10 +170,13 @@ fun LazySectionScope.setActiveOrEditRow(
                     }
                     CupertinoText(title, maxLines = 1)
                 }
-                Spacer(modifier = Modifier.height(5.dp))
-                Box(modifier = Modifier.height(16.dp)) {
+                Box(
+                    modifier = Modifier.height(16.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
                     CupertinoText(
                         caption,
+                        modifier = Modifier.offset(y = 2.dp),
                         maxLines = 1,
                         style = CupertinoTheme.typography.body.copy(
                             fontSize = CupertinoTheme.typography.body.fontSize * 2f / 3f,
@@ -188,7 +187,7 @@ fun LazySectionScope.setActiveOrEditRow(
             }
             Box(
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(32.dp)
                     .clickable(onClick = onEdit),
                 contentAlignment = Alignment.CenterEnd,
             ) {
