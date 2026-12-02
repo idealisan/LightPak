@@ -62,7 +62,16 @@ import io.github.robinpcrd.cupertino.icons.outlined.Plus
 import io.github.robinpcrd.cupertino.icons.outlined.WrenchAndScrewdriver
 import io.github.robinpcrd.cupertino.theme.CupertinoTheme
 
-data class NavRoute(val kind: String = "", val id: String? = null, val index: Int = -1)
+data class NavRoute(
+    val kind: String = "",
+    val id: String? = null,
+    val index: Int = -1,
+    // Choice pages carry their spec in the route itself so a single stack is the
+    // only source of truth for navigation depth and back destinations.
+    val choice: ChoiceSpec? = null,
+)
+
+private data class NavEntry(val route: NavRoute, val depth: Int)
 
 data class MenuActionSpec(
     val label: String,
@@ -88,9 +97,12 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
         CupertinoIcons.Filled.Bell,
         CupertinoIcons.Outlined.WrenchAndScrewdriver,
     )
-    var route by remember { mutableStateOf(NavRoute()) }
-    var choice by remember { mutableStateOf<ChoiceSpec?>(null) }
-    val title = when (route.kind) {
+    // Explicit back stack: the last entry is the visible page, previous entries
+    // are exactly where every "back" affordance must return to. No separate
+    // return-route variables, no screen-specific back behaviour.
+    var stack by remember { mutableStateOf(listOf(NavRoute())) }
+    val route = stack.last()
+    fun titleFor(entry: NavRoute): String = when (entry.kind) {
         "" -> titles[vm.selectedTab.value]
         "logs" -> "日志"
         "domain" -> "域名策略"
@@ -98,9 +110,10 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
         "server-edit" -> "编辑服务器"
         "subscription-edit" -> "编辑订阅"
         "policy-edit" -> "编辑规则"
-        "choice" -> choice?.title ?: "选择"
+        "choice" -> entry.choice?.title ?: "选择"
         else -> titles[vm.selectedTab.value]
     }
+    val title = titleFor(route)
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
     var menuActions by remember { mutableStateOf<List<MenuActionSpec>>(emptyList()) }
@@ -112,32 +125,52 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
     // composition when a choice page is pushed on top.
     var serverDraft by remember { mutableStateOf<com.lightpeak.app.data.ServerConfig?>(null) }
     var policyDraft by remember { mutableStateOf<com.lightpeak.app.data.PolicyConfig?>(null) }
-    var choiceReturnRoute by remember { mutableStateOf(NavRoute()) }
-    val back: () -> Unit = {
-        route = NavRoute()
+    fun push(next: NavRoute) {
+        stack = stack + next
+        menuExpanded = false
+        pendingDestructive = null
+        topBarActions = emptyList()
+    }
+
+    /** Pop exactly one level. All back affordances (top bar, system, selection) use this. */
+    fun pop() {
+        if (stack.size <= 1) return
+        stack = stack.dropLast(1)
+        menuExpanded = false
+        pendingDestructive = null
+        topBarActions = emptyList()
+        if (stack.size == 1) {
+            editSaveAction = null
+            menuActions = emptyList()
+            serverDraft = null
+            policyDraft = null
+        }
+    }
+
+    /** Discard the whole stack, e.g. after saving/deleting or switching tabs. */
+    fun popToRoot() {
+        stack = listOf(NavRoute())
         menuActions = emptyList()
         menuExpanded = false
         editSaveAction = null
         topBarActions = emptyList()
         pendingDestructive = null
-        choice = null
         serverDraft = null
         policyDraft = null
     }
+
+    // Edit screens call this after save/delete/set-active, which ends the edit flow.
+    val back: () -> Unit = { popToRoot() }
+
     // Each route owns its own menu/top-bar state; never let a previous screen's UI leak through.
     LaunchedEffect(route) {
         topBarActions = emptyList()
         menuExpanded = false
         pendingDestructive = null
     }
-    // Hardware/system back must navigate back from a sub-page instead of exiting the app.
-    BackHandler(enabled = pendingDestructive == null && route.kind.isNotEmpty()) {
-        if (route.kind == "choice") {
-            route = choiceReturnRoute
-            choice = null
-        } else {
-            back()
-        }
+    // Hardware/system back pops one level instead of exiting the app.
+    BackHandler(enabled = pendingDestructive == null && stack.size > 1) {
+        pop()
     }
 
     val glassColor = CupertinoTheme.colorScheme.tertiarySystemBackground.copy(alpha = 0.72f)
@@ -209,12 +242,12 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
                 // Plain top bar title (no large title): always visible.
                 title = { CupertinoText(title) },
                 navigationIcon = {
-                    if (route.kind.isNotEmpty()) {
+                    if (stack.size > 1) {
                         CupertinoNavigateBackButton(
-                            onClick = back,
+                            onClick = { pop() },
                             modifier = Modifier.padding(start = 8.dp),
                         ) {
-                            CupertinoText(titles[vm.selectedTab.value])
+                            CupertinoText(titleFor(stack[stack.size - 2]))
                         }
                     } else if (menuActions.isNotEmpty()) {
                         MoreMenu(Modifier.padding(start = 8.dp))
@@ -253,13 +286,13 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
                     } else if (route.kind.isEmpty()) {
                         Row {
                             when (vm.selectedTab.value) {
-                                1 -> CupertinoIconButton(onClick = { route = NavRoute("server-edit", id = newId()) }) {
+                                1 -> CupertinoIconButton(onClick = { push(NavRoute("server-edit", id = newId())) }) {
                                     CupertinoIcon(CupertinoIcons.Outlined.Plus, contentDescription = "新增服务器")
                                 }
-                                2 -> CupertinoIconButton(onClick = { route = NavRoute("subscription-edit", id = newId()) }) {
+                                2 -> CupertinoIconButton(onClick = { push(NavRoute("subscription-edit", id = newId())) }) {
                                     CupertinoIcon(CupertinoIcons.Outlined.Plus, contentDescription = "新增订阅")
                                 }
-                                3 -> CupertinoIconButton(onClick = { route = NavRoute("policy-edit", index = -1) }) {
+                                3 -> CupertinoIconButton(onClick = { push(NavRoute("policy-edit", index = -1)) }) {
                                     CupertinoIcon(CupertinoIcons.Outlined.Plus, contentDescription = "新增规则")
                                 }
                             }
@@ -283,13 +316,8 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
                         selected = route.kind.isEmpty() && vm.selectedTab.value == index,
                         onClick = {
                             vm.selectedTab.value = index
-                            route = NavRoute()
-                            menuActions = emptyList()
-                            menuExpanded = false
+                            popToRoot()
                             coroutineScope.launch { listState.scrollToItem(0) }
-                            editSaveAction = null
-                            topBarActions = emptyList()
-                            pendingDestructive = null
                         },
                         icon = {
                             CupertinoIcon(
@@ -319,48 +347,51 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
                 }
             }
             AnimatedContent(
-                targetState = route,
+                targetState = NavEntry(route, stack.size),
                 transitionSpec = {
+                    // Direction comes from stack depth so popping from a choice
+                    // page back to an edit page animates like a real pop.
+                    val pushing = targetState.depth > initialState.depth
                     val enter = slideInHorizontally(animationSpec = tween(350)) { fullWidth ->
-                        if (targetState.kind.isEmpty()) -fullWidth / 4 else fullWidth
+                        if (pushing) fullWidth else -fullWidth / 4
                     } + fadeIn(animationSpec = tween(350))
                     val exit = slideOutHorizontally(animationSpec = tween(350)) { fullWidth ->
-                        if (targetState.kind.isEmpty()) fullWidth else -fullWidth / 4
+                        if (pushing) -fullWidth / 4 else fullWidth
                     } + fadeOut(animationSpec = tween(350))
                     enter togetherWith exit
                 },
-            ) { current ->
+            ) { entry ->
+                val current = entry.route
                 when (current.kind) {
                     "" -> when (vm.selectedTab.value) {
-                        0 -> GlobalScreen(vm, onToggleVpn, "", listState, bottomPadding) { route = NavRoute(it) }
-                        1 -> ServerScreen(vm, listState, bottomPadding, { nav -> route = nav }, { menuActions = it }) { topBarActions = it }
-                        2 -> SubscriptionScreen(vm, listState, bottomPadding, { nav -> route = nav }, { menuActions = it }) { topBarActions = it }
-                        3 -> PolicyScreen(vm, listState, bottomPadding, { nav -> route = nav }, { menuActions = it }) { topBarActions = it }
+                        0 -> GlobalScreen(vm, onToggleVpn, "", listState, bottomPadding) { push(NavRoute(it)) }
+                        1 -> ServerScreen(vm, listState, bottomPadding, { nav -> push(nav) }, { menuActions = it }) { topBarActions = it }
+                        2 -> SubscriptionScreen(vm, listState, bottomPadding, { nav -> push(nav) }, { menuActions = it }) { topBarActions = it }
+                        3 -> PolicyScreen(vm, listState, bottomPadding, { nav -> push(nav) }, { menuActions = it }) { topBarActions = it }
                     }
                     "logs" -> LogScreen(vm, listState, bottomPadding) { menuActions = it }
-                    "domain", "dns" -> GlobalScreen(vm, onToggleVpn, current.kind, listState, bottomPadding) { route = NavRoute(it) }
+                    "domain", "dns" -> GlobalScreen(vm, onToggleVpn, current.kind, listState, bottomPadding) { push(NavRoute(it)) }
                     "server-edit" -> ServerEditScreen(
                         vm, current.id ?: "", serverDraft, { serverDraft = it }, bottomPadding, back,
                         { editSaveAction = it },
-                        { spec -> choice = spec; choiceReturnRoute = current; route = NavRoute("choice") },
+                        { spec -> push(NavRoute("choice", choice = spec)) },
                     )
                     "subscription-edit" -> SubscriptionEditScreen(vm, current.id ?: "", bottomPadding, back) { editSaveAction = it }
                     "policy-edit" -> PolicyEditScreen(
                         vm, current.index, policyDraft, { policyDraft = it }, bottomPadding, back,
                         { editSaveAction = it },
-                        { spec -> choice = spec; choiceReturnRoute = current; route = NavRoute("choice") },
+                        { spec -> push(NavRoute("choice", choice = spec)) },
                     )
-                    "choice" -> choice?.let { spec ->
+                    "choice" -> current.choice?.let { spec ->
                         ChoicePage(
                             spec, bottomPadding,
                             onSelected = { value ->
                                 spec.onSelect(value)
-                                route = choiceReturnRoute
-                                choice = null
+                                pop()
                             },
                         )
                     }
-                    else -> GlobalScreen(vm, onToggleVpn, "", listState, bottomPadding) { route = NavRoute(it) }
+                    else -> GlobalScreen(vm, onToggleVpn, "", listState, bottomPadding) { push(NavRoute(it)) }
                 }
             }
         }

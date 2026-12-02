@@ -131,7 +131,7 @@ fun ServerEditScreen(
         val spec = protocolSpec(draft.protocol)
         section(title = { CupertinoText("服务器信息".sectionTitle()) }) {
             labeledField("名称（可选）", draft.name) { draft = draft.copy(name = it) }
-            labeledTextPicker("协议", draft.protocol, PROTOCOLS, onChange = { draft = draft.copy(protocol = it) }, onPick = onPick)
+            labeledTextPicker("协议", draft.protocol, PROTOCOLS, onChange = { onDraftChange(draft.copy(protocol = it)) }, onPick = onPick)
             if (spec.needsAddr) {
                 labeledField("地址", draft.address) { draft = draft.copy(address = it.trim()) }
                 labeledField("端口", draft.port) { draft = draft.copy(port = it.trim()) }
@@ -146,14 +146,14 @@ fun ServerEditScreen(
         // Protocol-specific fields (mirrors sun-ray's protocolRegistry.fields).
         when (draft.protocol) {
             "vless" -> section(title = { CupertinoText("VLESS".sectionTitle()) }) {
-                labeledPicker("Flow", draft.flow, FLOWS, onChange = { draft = draft.copy(flow = it) }, onPick = onPick)
+                labeledPicker("Flow", draft.flow, FLOWS, onChange = { onDraftChange(draft.copy(flow = it)) }, onPick = onPick)
                 labeledField("加密（留空为 none）", draft.vlessEncrypt) {
                     draft = draft.copy(vlessEncrypt = it.trim())
                 }
             }
             "vmess" -> section(title = { CupertinoText("VMess".sectionTitle()) }) {
                 labeledTextPicker("加密方式", draft.vmessSecurity, VMESS_SECURITIES, onChange = {
-                    draft = draft.copy(vmessSecurity = it)
+                    onDraftChange(draft.copy(vmessSecurity = it))
                 }, onPick = onPick)
                 labeledField("AlterId", draft.vmessAlterId) {
                     draft = draft.copy(vmessAlterId = it.trim())
@@ -161,7 +161,7 @@ fun ServerEditScreen(
             }
             "shadowsocks" -> section(title = { CupertinoText("Shadowsocks".sectionTitle()) }) {
                 labeledTextPicker("加密方法", draft.method, SS_METHODS, onChange = {
-                    draft = draft.copy(method = it)
+                    onDraftChange(draft.copy(method = it))
                 }, onPick = onPick)
             }
             "socks", "http" -> section(title = { CupertinoText("认证（可选）".sectionTitle()) }) {
@@ -189,7 +189,7 @@ fun ServerEditScreen(
             }
             "freedom" -> section(title = { CupertinoText("直连".sectionTitle()) }) {
                 labeledTextPicker("域名解析策略", draft.freedomDomainStrategy, DOMAIN_STRATEGIES, onChange = {
-                    draft = draft.copy(freedomDomainStrategy = it)
+                    onDraftChange(draft.copy(freedomDomainStrategy = it))
                 }, onPick = onPick)
             }
             "loopback" -> section(title = { CupertinoText("回环".sectionTitle()) }) {
@@ -199,7 +199,7 @@ fun ServerEditScreen(
 
         if (spec.stream) {
             section(title = { CupertinoText("传输".sectionTitle()) }) {
-                labeledTextPicker("传输", draft.network, NETWORKS, onChange = { draft = draft.copy(network = it) }, onPick = onPick)
+                labeledTextPicker("传输", draft.network, NETWORKS, onChange = { onDraftChange(draft.copy(network = it)) }, onPick = onPick)
                 when (draft.network) {
                     "ws", "httpupgrade" -> {
                         labeledField("Path", draft.path) { draft = draft.copy(path = it.trim()) }
@@ -212,13 +212,13 @@ fun ServerEditScreen(
                 }
             }
             section(title = { CupertinoText("安全".sectionTitle()) }) {
-                labeledTextPicker("安全", draft.security, SECURITIES, onChange = { draft = draft.copy(security = it) }, onPick = onPick)
+                labeledTextPicker("安全", draft.security, SECURITIES, onChange = { onDraftChange(draft.copy(security = it)) }, onPick = onPick)
                 when (draft.security) {
                     "tls" -> {
                         labeledField("SNI", draft.sni) { draft = draft.copy(sni = it.trim()) }
                         labeledField("ALPN（逗号分隔）", draft.alpn) { draft = draft.copy(alpn = it.trim()) }
                         labeledTextPicker("uTLS 指纹", draft.fingerprint, FINGERPRINTS, onChange = {
-                            draft = draft.copy(fingerprint = it)
+                            onDraftChange(draft.copy(fingerprint = it))
                         }, onPick = onPick)
                         switch(
                             checked = draft.allowInsecure,
@@ -232,7 +232,7 @@ fun ServerEditScreen(
                         labeledField("Short ID", draft.shortId) { draft = draft.copy(shortId = it.trim()) }
                         labeledField("SpiderX", draft.spiderX) { draft = draft.copy(spiderX = it.trim()) }
                         labeledTextPicker("uTLS 指纹", draft.fingerprint, FINGERPRINTS, onChange = {
-                            draft = draft.copy(fingerprint = it)
+                            onDraftChange(draft.copy(fingerprint = it))
                         }, onPick = onPick)
                     }
                 }
@@ -394,9 +394,9 @@ fun PolicyEditScreen(
     ) {
         section(title = { CupertinoText("规则信息".sectionTitle()) }) {
             hintRow("类型决定匹配方式；值只填目标；动作：直连/代理/拦截。规则自上而下按顺序匹配。")
-            labeledPicker("类型", draft.type, POLICY_TYPES, onChange = { draft = draft.copy(type = it) }, onPick = onPick)
+            labeledPicker("类型", draft.type, POLICY_TYPES, onChange = { onDraftChange(draft.copy(type = it)) }, onPick = onPick)
             labeledField("值", draft.value) { draft = draft.copy(value = it.trim()) }
-            labeledPicker("动作", draft.action, POLICY_ACTIONS, onChange = { draft = draft.copy(action = it) }, onPick = onPick)
+            labeledPicker("动作", draft.action, POLICY_ACTIONS, onChange = { onDraftChange(draft.copy(action = it)) }, onPick = onPick)
             if (error != null) labeledRow("错误", error ?: "")
         }
         section(title = { CupertinoText("分享与链接".sectionTitle()) }) {
