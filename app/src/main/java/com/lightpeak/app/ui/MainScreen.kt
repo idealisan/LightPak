@@ -50,6 +50,7 @@ import io.github.robinpcrd.cupertino.ExperimentalCupertinoApi
 import io.github.robinpcrd.cupertino.MenuAction
 import io.github.robinpcrd.cupertino.MenuPickerAction
 import io.github.robinpcrd.cupertino.cancel
+import io.github.robinpcrd.cupertino.default
 import io.github.robinpcrd.cupertino.destructive
 import io.github.robinpcrd.cupertino.icons.CupertinoIcons
 import io.github.robinpcrd.cupertino.icons.filled.Bell
@@ -77,6 +78,8 @@ data class MenuActionSpec(
     val label: String,
     val selected: Boolean? = null,
     val destructive: Boolean = false,
+    // The action already shows its own alert (e.g. active-node deletion).
+    val skipConfirm: Boolean = false,
     val onClick: () -> Unit,
 )
 
@@ -251,7 +254,7 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
                             } else {
                                 MenuAction(
                                     onClick = {
-                                        if (spec.destructive) pendingDestructive = spec
+                                        if (spec.destructive && !spec.skipConfirm) pendingDestructive = spec
                                         else spec.onClick()
                                         menuExpanded = false
                                     },
@@ -380,6 +383,41 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
                         pendingDestructive = null
                     }) { CupertinoText("确认") }
                     cancel(onClick = { pendingDestructive = null }) { CupertinoText("取消") }
+                }
+            }
+            if (vm.noServerAlert.value) {
+                CupertinoAlertDialog(
+                    onDismissRequest = { vm.noServerAlert.value = false },
+                    title = { CupertinoText("没有可用节点") },
+                    message = { CupertinoText("请先添加或导入一个节点，再开启 VPN 或端口代理。") },
+                ) {
+                    default(onClick = { vm.noServerAlert.value = false }) { CupertinoText("知道了") }
+                }
+            }
+            if (vm.pendingServerDeleteIds.value.isNotEmpty()) {
+                CupertinoAlertDialog(
+                    onDismissRequest = { vm.cancelRemoveServers() },
+                    title = { CupertinoText("删除当前节点") },
+                    message = { CupertinoText("删除活跃节点会同时关闭 VPN 和端口代理。确认删除？") },
+                ) {
+                    destructive(onClick = {
+                        vm.confirmRemoveServers()
+                        popToRoot()
+                    }) { CupertinoText("删除") }
+                    cancel(onClick = { vm.cancelRemoveServers() }) { CupertinoText("取消") }
+                }
+            }
+            if (vm.pendingSubscriptionDeleteIds.value.isNotEmpty()) {
+                CupertinoAlertDialog(
+                    onDismissRequest = { vm.cancelRemoveSubscriptions() },
+                    title = { CupertinoText("删除订阅") },
+                    message = { CupertinoText("删除订阅会同时移除其导入的节点，VPN 和端口代理将关闭。确认删除？") },
+                ) {
+                    destructive(onClick = {
+                        vm.confirmRemoveSubscriptions()
+                        popToRoot()
+                    }) { CupertinoText("删除") }
+                    cancel(onClick = { vm.cancelRemoveSubscriptions() }) { CupertinoText("取消") }
                 }
             }
             AnimatedContent(

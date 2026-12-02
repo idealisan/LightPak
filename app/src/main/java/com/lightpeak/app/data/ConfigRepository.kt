@@ -169,8 +169,6 @@ class ConfigRepository(private val context: Context) {
         return json.encodeToString(merge(base, patch))
     }
 
-    private fun defaultConfig(): AppConfig {
-        val server = defaultServer()
-        return AppConfig(servers = listOf(server), activeId = server.id)
-    }
+    /** Fresh installs start completely empty; the first added node becomes active. */
+    private fun defaultConfig(): AppConfig = AppConfig()
 }

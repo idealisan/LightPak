@@ -105,7 +105,7 @@ data class ServerResult(
 
 fun newId(): String = java.util.UUID.randomUUID().toString().replace("-", "").take(16)
 
-// 首次启动给一个可直接工作的“直连”节点，避免空白 VLESS 导致 VPN 启动失败。
+// Blank server used when the user taps "+" without filling anything in yet.
 fun defaultServer(): ServerConfig = ServerConfig(
     id = newId(),
     name = "直连",

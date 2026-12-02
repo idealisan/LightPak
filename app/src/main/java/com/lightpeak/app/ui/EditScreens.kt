@@ -282,8 +282,7 @@ fun ServerEditScreen(
         if (original != null) {
             section {
                 actionRow("删除节点", destructive = true) {
-                    vm.removeServer(original.id)
-                    onBack()
+                    if (vm.requestRemoveServer(original.id)) onBack()
                 }
             }
         }
@@ -349,8 +348,7 @@ fun SubscriptionEditScreen(
             }
             section {
                 actionRow("删除订阅", destructive = true) {
-                    vm.removeSubscription(subscriptionId)
-                    onBack()
+                    if (vm.requestRemoveSubscription(subscriptionId)) onBack()
                 }
             }
         }

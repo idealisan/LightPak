@@ -51,10 +51,11 @@ fun SubscriptionScreen(
                     add(MenuActionSpec("更新选中订阅（${selectedIds.size}）") {
                         selectedIds.forEach { vm.updateSubscription(it) }
                     })
-                    add(MenuActionSpec("删除选中订阅（${selectedIds.size}）", destructive = true) {
-                        vm.removeSubscriptions(selectedIds)
-                        selectionMode = false
-                        selectedIds = emptySet()
+                    add(MenuActionSpec("删除选中订阅（${selectedIds.size}）", destructive = true, skipConfirm = true) {
+                        if (vm.requestRemoveSubscriptions(selectedIds)) {
+                            selectionMode = false
+                            selectedIds = emptySet()
+                        }
                     })
                 } else {
                     add(MenuActionSpec("选择订阅") {

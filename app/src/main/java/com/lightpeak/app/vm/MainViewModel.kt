@@ -67,6 +67,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val downWindow = SpeedWindow()
     val logs = mutableStateListOf<String>()
     val configError = mutableStateOf<String?>(null)
+    // UI alerts: enabling a service with no nodes, and deleting an active node.
+    val noServerAlert = mutableStateOf(false)
+    val pendingServerDeleteIds = mutableStateOf<Set<String>>(emptySet())
+    val pendingSubscriptionDeleteIds = mutableStateOf<Set<String>>(emptySet())
 
     init {
         // 构造时 load() 已执行，把可能的解析/读取错误交给 UI。
@@ -187,7 +191,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun addServer(server: ServerConfig = defaultServer()) {
-        saveConfig(_config.value.copy(servers = _config.value.servers + server))
+        val current = _config.value
+        val servers = current.servers + server
+        // Never manually picked one: the first node becomes active automatically.
+        val activeId = if (current.activeId.isEmpty()) server.id else current.activeId
+        saveConfig(current.copy(servers = servers, activeId = activeId))
+        // A previous enable may have failed on an empty list; retry now without
+        // disturbing an already running connection.
+        if ((current.global.tunEnabled || current.global.proxyEnabled) &&
+            !VpnState.connected.value && !VpnState.proxyConnected.value
+        ) {
+            applyServiceFlags()
+        }
     }
 
     fun removeServer(id: String) {
@@ -201,6 +216,62 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 } else current.activeId,
             ),
         )
+    }
+
+    /**
+     * Deleting an active node needs confirmation because it also stops the
+     * VPN/proxy. Returns true when removal already happened, false when the UI
+     * is waiting for the user to confirm or cancel.
+     */
+    fun requestRemoveServer(id: String): Boolean = requestRemoveServers(setOf(id))
+
+    fun requestRemoveServers(ids: Set<String>): Boolean {
+        if (ids.isEmpty()) return true
+        if (_config.value.activeId in ids) {
+            pendingServerDeleteIds.value = ids
+            return false
+        }
+        removeServers(ids)
+        return true
+    }
+
+    fun confirmRemoveServers() {
+        val ids = pendingServerDeleteIds.value
+        if (ids.isEmpty()) return
+        pendingServerDeleteIds.value = emptySet()
+        // The active node is gone: bring the services down before deleting it.
+        updateGlobal { cfg -> cfg.copy(tunEnabled = false, proxyEnabled = false) }
+        removeServers(ids)
+    }
+
+    fun cancelRemoveServers() {
+        pendingServerDeleteIds.value = emptySet()
+    }
+
+    /** Deleting a subscription also drops its nodes, including the active one. */
+    fun requestRemoveSubscription(id: String): Boolean = requestRemoveSubscriptions(setOf(id))
+
+    fun requestRemoveSubscriptions(ids: Set<String>): Boolean {
+        if (ids.isEmpty()) return true
+        val active = _config.value.servers.firstOrNull { it.id == _config.value.activeId }
+        if (active != null && active.subscriptionId in ids) {
+            pendingSubscriptionDeleteIds.value = ids
+            return false
+        }
+        removeSubscriptions(ids)
+        return true
+    }
+
+    fun confirmRemoveSubscriptions() {
+        val ids = pendingSubscriptionDeleteIds.value
+        if (ids.isEmpty()) return
+        pendingSubscriptionDeleteIds.value = emptySet()
+        updateGlobal { cfg -> cfg.copy(tunEnabled = false, proxyEnabled = false) }
+        removeSubscriptions(ids)
+    }
+
+    fun cancelRemoveSubscriptions() {
+        pendingSubscriptionDeleteIds.value = emptySet()
     }
 
     fun updateServer(server: ServerConfig) {
@@ -470,9 +541,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     return@withContext
                 }
                 val kept = current.servers.filterNot { it.subscriptionId == id }
+                val newServers = kept + incoming
+                val activeId = if (newServers.any { it.id == current.activeId }) {
+                    current.activeId
+                } else {
+                    // Fresh install / never picked one: first imported node wins.
+                    newServers.firstOrNull()?.id ?: ""
+                }
                 saveConfig(
                     current.copy(
-                        servers = kept + incoming,
+                        servers = newServers,
+                        activeId = activeId,
                         subscriptions = current.subscriptions.map {
                             if (it.id == id) {
                                 it.copy(
@@ -484,6 +563,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         },
                     ),
                 )
+                // Retry an enable that previously failed on an empty list,
+                // without disturbing a connection that is already up.
+                if ((current.global.tunEnabled || current.global.proxyEnabled) &&
+                    !VpnState.connected.value && !VpnState.proxyConnected.value
+                ) {
+                    applyServiceFlags()
+                }
                 appendLog("订阅「${sub.name}」更新 ${incoming.size} 个节点")
             }
         }

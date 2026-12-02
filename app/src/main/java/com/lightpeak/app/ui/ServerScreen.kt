@@ -65,10 +65,11 @@ fun ServerScreen(
                         val text = vm.shareServers(servers.filter { it.id in selectedIds })
                         if (text.isNotBlank()) clipboard.setText(AnnotatedString(text))
                     })
-                    add(MenuActionSpec("删除选中节点（${selectedIds.size}）", destructive = true) {
-                        vm.removeServers(selectedIds)
-                        selectionMode = false
-                        selectedIds = emptySet()
+                    add(MenuActionSpec("删除选中节点（${selectedIds.size}）", destructive = true, skipConfirm = true) {
+                        if (vm.requestRemoveServers(selectedIds)) {
+                            selectionMode = false
+                            selectedIds = emptySet()
+                        }
                     })
                 } else {
                     add(MenuActionSpec("选择节点") {
@@ -95,7 +96,7 @@ fun ServerScreen(
                         add(MenuActionSpec("复制当前节点分享链接") {
                             clipboard.setText(AnnotatedString(vm.shareServer(active)))
                         })
-                        add(MenuActionSpec("删除当前节点", destructive = true) { vm.removeServer(active.id) })
+                        add(MenuActionSpec("删除当前节点", destructive = true, skipConfirm = true) { vm.requestRemoveServer(active.id) })
                     }
                 }
             },

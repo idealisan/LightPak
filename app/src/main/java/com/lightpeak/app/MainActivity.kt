@@ -42,6 +42,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun toggleVpn() {
+        if (vm.config.value.servers.isEmpty()) {
+            vm.noServerAlert.value = true
+            return
+        }
         if (!vm.config.value.global.tunEnabled) {
             val prepareIntent = VpnService.prepare(this)
             if (prepareIntent != null) {

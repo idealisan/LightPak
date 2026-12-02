@@ -141,7 +141,10 @@ fun GlobalScreen(
         section(title = { CupertinoText("共享".sectionTitle()) }) {
             switch(
                 checked = global.proxyEnabled,
-                onCheckedChange = { checked -> vm.setProxyEnabled(checked) },
+                onCheckedChange = { checked ->
+                    if (checked && config.servers.isEmpty()) vm.noServerAlert.value = true
+                    else vm.setProxyEnabled(checked)
+                },
                 title = { CupertinoText("端口代理") },
             )
             switch(
