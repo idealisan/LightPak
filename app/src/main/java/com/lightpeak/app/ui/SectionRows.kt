@@ -148,16 +148,18 @@ fun LazySectionScope.setActiveOrEditRow(
                     .clickable(onClick = onSetActive),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (active && activeIcon != null) {
-                    CupertinoIcon(
-                        imageVector = activeIcon,
-                        contentDescription = "当前节点",
-                        modifier = Modifier.size(13.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                }
                 Column {
-                    CupertinoText(title, maxLines = 1)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (active && activeIcon != null) {
+                            CupertinoIcon(
+                                imageVector = activeIcon,
+                                contentDescription = "当前节点",
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                        }
+                        CupertinoText(title, maxLines = 1)
+                    }
                     CupertinoText(
                         caption,
                         maxLines = 1,
