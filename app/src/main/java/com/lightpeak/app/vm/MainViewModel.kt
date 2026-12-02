@@ -118,7 +118,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             else -> LightPeakVpnService.ACTION_RESTART
         }
         val intent = Intent(app, LightPeakVpnService::class.java).apply { this.action = action }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        // ACTION_STOP never calls startForeground(), so it must not be sent via
+        // startForegroundService(): Android 8+ kills the process when a
+        // foreground service fails to call startForeground() within 5s.
+        val needsForeground = action != LightPeakVpnService.ACTION_STOP
+        if (needsForeground && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             app.startForegroundService(intent)
         } else {
             app.startService(intent)
