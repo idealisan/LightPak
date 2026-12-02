@@ -26,6 +26,7 @@
 
 - 如果项目远程是 GitHub，每个小变更尽快 commit 并 push，避免丢失和大量变更堆积。
 - 提交信息参考当前仓库最近 10 条提交的风格（`feat:` / `fix:` / `chore:` / `docs:`）；**绝不添加 `Co-authored-by` trailer**。
+- **文档默认纳入版本控制**：本项目的 `docs/` 下文档需要提交（不被 gitignore 排除），不要因为"文档一般不提交"而把文档留在未跟踪状态。新增/更新文档后主动 commit 并 push。
 - 如果项目有 GitHub Actions workflow，完成一个功能后发布 Release 以触发 CI 构建。Release 只由 `v*` tag 触发的独立 release job 创建；build job 的 token 只有 `contents: read`，写权限只在 release job 上授予。
 - tag 推送前 CI 会断言 `v${versionName} == github.ref_name`，上传/发布前用 `apksigner verify` 校验签名，失败即中止。
 
@@ -43,6 +44,12 @@
 - SF Pro / SF Symbols 不可直接分发：使用库自带的 `CupertinoIcons` 矢量图标，保持单色与 filled 选中态。
 - `CupertinoScaffold` 已提供顶栏/底栏的模糊与半透明效果（近似 Liquid Glass），不要自己再套一层。
 - 信息架构以 sun-ray GUI 的五个 tab 为准，不另起一套布局。
+
+## AVD 交互：用布局参数定位，不要看图找坐标
+
+- 在模拟器上点击/操作 UI 时，**必须用 `adb exec-out uiautomator dump /dev/tty` 导出的布局 XML 里的 `bounds` 与 `clickable`/`checkable` 属性定位**，从元素的 `bounds` 计算中心点再 `adb shell input tap`。
+- **禁止靠截图肉眼估算坐标**去点击；截图只用于确认状态/结果，不用于决定点击位置。看图找坐标不可靠，曾导致反复点错位置、误判功能失效。
+- 典型流程：`uiautomator dump` → 从 XML 解析目标文本的 `bounds` 或 `clickable` 元素的 `bounds` → 算中心点 → `input tap` → 再 dump 确认结果。
 
 ## 内核与配置兼容
 
