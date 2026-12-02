@@ -250,8 +250,10 @@ fun ServerEditScreen(
             }
         }
 
-        section {
-            if (error != null) labeledRow("错误", error ?: "")
+        if (error != null) {
+            section {
+                labeledRow("错误", error ?: "")
+            }
         }
 
         section(title = { CupertinoText("节点操作".sectionTitle()) }) {
@@ -268,9 +270,10 @@ fun ServerEditScreen(
                 else -> null
             }
             actionRow("测速", caption = testCaption) { scope.launch { vm.testServer(draft) } }
+            // 操作一律基于当前 draft，避免用 original.id 时把用户尚未保存的修改悄悄丢弃。
             if (original != null) {
                 actionRow("设为当前节点") {
-                    vm.setActive(original.id)
+                    vm.setActive(draft.id)
                     onBack()
                 }
             }
@@ -282,7 +285,7 @@ fun ServerEditScreen(
         if (original != null) {
             section {
                 actionRow("删除节点", destructive = true) {
-                    vm.removeServer(original.id)
+                    vm.removeServer(draft.id)
                     onBack()
                 }
             }

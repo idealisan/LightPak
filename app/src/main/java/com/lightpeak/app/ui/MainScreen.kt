@@ -8,11 +8,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -113,6 +111,16 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
     var serverDraft by remember { mutableStateOf<com.lightpeak.app.data.ServerConfig?>(null) }
     var policyDraft by remember { mutableStateOf<com.lightpeak.app.data.PolicyConfig?>(null) }
     var choiceReturnRoute by remember { mutableStateOf(NavRoute()) }
+    // The compact back button shows where we are returning to, not the current tab.
+    val backTitle = if (route.kind == "choice") {
+        when (choiceReturnRoute.kind) {
+            "server-edit" -> "编辑服务器"
+            "policy-edit" -> "编辑规则"
+            else -> titles[vm.selectedTab.value]
+        }
+    } else {
+        titles[vm.selectedTab.value]
+    }
     val back: () -> Unit = {
         route = NavRoute()
         menuActions = emptyList()
@@ -124,6 +132,16 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
         serverDraft = null
         policyDraft = null
     }
+    // A choice page is a push on top of an edit page: go back to that edit page and
+    // keep its draft, instead of unwinding all the way to the tab root.
+    val navigateBack: () -> Unit = {
+        if (route.kind == "choice") {
+            route = choiceReturnRoute
+            choice = null
+        } else {
+            back()
+        }
+    }
     // Each route owns its own menu/top-bar state; never let a previous screen's UI leak through.
     LaunchedEffect(route) {
         topBarActions = emptyList()
@@ -132,12 +150,7 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
     }
     // Hardware/system back must navigate back from a sub-page instead of exiting the app.
     BackHandler(enabled = pendingDestructive == null && route.kind.isNotEmpty()) {
-        if (route.kind == "choice") {
-            route = choiceReturnRoute
-            choice = null
-        } else {
-            back()
-        }
+        navigateBack()
     }
 
     val glassColor = CupertinoTheme.colorScheme.tertiarySystemBackground.copy(alpha = 0.72f)
@@ -164,12 +177,6 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
                     CupertinoDropdownMenu(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false },
-                        modifier = Modifier.border(
-                            width = 1.dp,
-                            color = CupertinoTheme.colorScheme.separator.copy(alpha = 0.25f),
-                            shape = RoundedCornerShape(12.dp),
-                        ),
-                        elevation = 4.dp,
                     ) {
                         menuActions.forEach { spec ->
                             if (spec.selected != null) {
@@ -211,13 +218,11 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
                 navigationIcon = {
                     if (route.kind.isNotEmpty()) {
                         CupertinoNavigateBackButton(
-                            onClick = back,
+                            onClick = navigateBack,
                             modifier = Modifier.padding(start = 8.dp),
                         ) {
-                            CupertinoText(titles[vm.selectedTab.value])
+                            CupertinoText(backTitle)
                         }
-                    } else if (menuActions.isNotEmpty()) {
-                        MoreMenu(Modifier.padding(start = 8.dp))
                     }
                 },
                 isTranslucent = false,
@@ -264,7 +269,10 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
                                 }
                             }
                         }
-                    } else if (route.kind == "logs" && menuActions.isNotEmpty()) {
+                    }
+                    // The overflow menu always lives at the trailing edge of the bar,
+                    // on every screen, so it never jumps between left and right.
+                    if (menuActions.isNotEmpty()) {
                         MoreMenu()
                     }
                 },
@@ -309,7 +317,7 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
                 CupertinoAlertDialog(
                     onDismissRequest = { pendingDestructive = null },
                     title = { CupertinoText("确认操作") },
-                    message = { CupertinoText(spec.label) },
+                    message = { CupertinoText("${spec.label}\n此操作不可撤销") },
                 ) {
                     destructive(onClick = {
                         spec.onClick()

@@ -106,6 +106,9 @@ fun GlobalScreen(
                 enabled = vm.vpnConnected.value || proxyConnected || global.proxyEnabled,
                 title = { CupertinoText("状态栏速度通知") },
             )
+            if (!vm.vpnConnected.value && !proxyConnected && !global.proxyEnabled) {
+                hintRow("需先开启 VPN 或端口代理，才能显示状态栏速度通知")
+            }
         }
 
         if (!configError.isNullOrBlank()) {
@@ -176,8 +179,6 @@ fun GlobalScreen(
                 onClick = { onNavigate("logs") },
                 title = { CupertinoText("查看日志") },
             )
-            labeledRow("上传速度", formatBytes(vm.upBytes.value))
-            labeledRow("下载速度", formatBytes(vm.downBytes.value))
         }
     }
 

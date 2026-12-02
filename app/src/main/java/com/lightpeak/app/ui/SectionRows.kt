@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
@@ -25,6 +26,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.robinpcrd.cupertino.CupertinoCheckBox
 import io.github.robinpcrd.cupertino.CupertinoDropdownMenu
@@ -42,6 +44,20 @@ import io.github.robinpcrd.cupertino.theme.CupertinoTheme
 /** Shared width for the right-hand value area of every edit row, so all values end on the same line. */
 private val FieldValueWidth = 220.dp
 
+/** The one subtitle style shared by all two-line list rows. */
+@OptIn(ExperimentalCupertinoApi::class)
+@Composable
+private fun listCaption(text: String) {
+    CupertinoText(
+        text,
+        maxLines = 1,
+        style = CupertinoTheme.typography.body.copy(
+            fontSize = CupertinoTheme.typography.body.fontSize * 2f / 3f,
+        ),
+        color = CupertinoTheme.colorScheme.secondaryLabel,
+    )
+}
+
 /** A static grouped row: label on the left, read-only value on the right. */
 @OptIn(ExperimentalCupertinoApi::class)
 fun LazySectionScope.labeledRow(label: String, value: String) {
@@ -53,8 +69,20 @@ fun LazySectionScope.labeledRow(label: String, value: String) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            CupertinoText(label)
-            CupertinoText(value)
+            CupertinoText(
+                label,
+                modifier = Modifier.weight(1f, fill = false),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            CupertinoText(
+                value,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End,
+            )
         }
     }
 }
@@ -90,7 +118,9 @@ fun LazySectionScope.labeledField(
                 } else {
                     VisualTransformation.None
                 },
-                modifier = Modifier.width(FieldValueWidth),
+                modifier = Modifier
+                    .weight(1f)
+                    .widthIn(max = FieldValueWidth),
             )
         }
     }
@@ -161,21 +191,14 @@ fun LazySectionScope.setActiveOrEditRow(
                         }
                         CupertinoText(title, maxLines = 1)
                     }
-                    CupertinoText(
-                        caption,
-                        maxLines = 1,
-                        style = CupertinoTheme.typography.body.copy(
-                            fontSize = CupertinoTheme.typography.body.fontSize * 2f / 3f,
-                        ),
-                        color = CupertinoTheme.colorScheme.secondaryLabel,
-                    )
+                    listCaption(caption)
                 }
             }
             Box(
                 modifier = Modifier
-                    .size(48.dp)
+                    .width(48.dp)
                     .clickable(onClick = onEdit),
-                contentAlignment = Alignment.CenterEnd,
+                contentAlignment = Alignment.Center,
             ) {
                 CupertinoSectionDefaults.LabelChevron()
             }
@@ -201,8 +224,8 @@ fun LazySectionScope.selectableRow(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                CupertinoText(title)
-                if (caption != null) CupertinoText(caption)
+                CupertinoText(title, maxLines = 1)
+                if (caption != null) listCaption(caption)
             }
             CupertinoCheckBox(checked = checked, onCheckedChange = null)
         }
@@ -249,11 +272,34 @@ fun LazySectionScope.labeledPicker(
     onChange: (String) -> Unit,
     onPick: (ChoiceSpec) -> Unit,
 ) {
-    link(
-        onClick = { onPick(ChoiceSpec(label, options, value, onChange)) },
-        title = { CupertinoText(label) },
-        caption = { CupertinoText(options.firstOrNull { it.second == value }?.first ?: value) },
-    )
+    item { padding ->
+        Row(
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxWidth()
+                .clickable { onPick(ChoiceSpec(label, options, value, onChange)) },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CupertinoText(
+                label,
+                modifier = Modifier.weight(1f, fill = false),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            CupertinoText(
+                options.firstOrNull { it.second == value }?.first ?: value,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End,
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Box(contentAlignment = Alignment.Center) {
+                CupertinoSectionDefaults.LabelChevron()
+            }
+        }
+    }
 }
 
 fun LazySectionScope.labeledTextPicker(

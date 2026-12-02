@@ -2,6 +2,8 @@ package com.lightpeak.app.ui
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.lazy.LazyColumn
@@ -17,10 +19,13 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextAlign
 import com.lightpeak.app.vm.MainViewModel
+import io.github.robinpcrd.cupertino.CupertinoText
 import io.github.robinpcrd.cupertino.ExperimentalCupertinoApi
 import io.github.robinpcrd.cupertino.icons.CupertinoIcons
 import io.github.robinpcrd.cupertino.icons.filled.CheckmarkCircle
+import io.github.robinpcrd.cupertino.section.LazySectionScope
 import io.github.robinpcrd.cupertino.section.section
 import io.github.robinpcrd.cupertino.theme.CupertinoTheme
 
@@ -71,7 +76,7 @@ fun ServerScreen(
                         selectedIds = emptySet()
                     })
                 } else {
-                    add(MenuActionSpec("选择节点") {
+                    add(MenuActionSpec("进入多选模式") {
                         selectionMode = true
                         selectedIds = emptySet()
                     })
@@ -122,7 +127,7 @@ fun ServerScreen(
     ) {
         section {
             if (servers.isEmpty()) {
-                labeledRow("列表", "还没有服务器")
+                listEmptyStateHint("还没有服务器")
             } else {
                 servers.forEach { server ->
                     val active = server.id == activeId
@@ -165,6 +170,21 @@ fun ServerScreen(
                 }
             }
         }
+    }
+}
+
+/** 空列表提示：居中的灰色说明文字，视觉上区别于表单字段。三个列表页共用。 */
+@OptIn(ExperimentalCupertinoApi::class)
+internal fun LazySectionScope.listEmptyStateHint(text: String) {
+    item { padding ->
+        CupertinoText(
+            text = text,
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxWidth(),
+            style = CupertinoTheme.typography.body.copy(textAlign = TextAlign.Center),
+            color = CupertinoTheme.colorScheme.secondaryLabel,
+        )
     }
 }
 

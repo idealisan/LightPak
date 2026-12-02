@@ -57,17 +57,17 @@ fun SubscriptionScreen(
                         selectedIds = emptySet()
                     })
                 } else {
-                    add(MenuActionSpec("选择订阅") {
+                    add(MenuActionSpec("进入多选模式") {
                         selectionMode = true
                         selectedIds = emptySet()
                     })
                     add(MenuActionSpec("更新全部订阅") { vm.refreshAllSubscriptions() })
-                    add(MenuActionSpec("粘贴订阅内容") {
+                    add(MenuActionSpec("粘贴订阅链接（导入节点）") {
                         clipboard.getText()?.text?.let { text ->
                             if (text.isNotBlank()) vm.importText(text)
                         }
                     })
-                    add(MenuActionSpec("粘贴订阅地址") {
+                    add(MenuActionSpec("粘贴订阅地址（新建订阅）") {
                         clipboard.getText()?.text?.let { text ->
                             if (text.isNotBlank()) vm.addSubscription("新订阅", text.trim())
                         }
@@ -97,7 +97,7 @@ fun SubscriptionScreen(
     ) {
         section(title = { CupertinoText("订阅源".sectionTitle()) }) {
             if (subscriptions.isEmpty()) {
-                labeledRow("列表", "还没有订阅")
+                listEmptyStateHint("还没有订阅")
             } else {
                 subscriptions.forEach { sub ->
                     val captionText = if (sub.lastError.isNotBlank()) {

@@ -51,7 +51,7 @@ fun PolicyScreen(
                         selectedIndices = emptySet()
                     })
                 } else {
-                    add(MenuActionSpec("选择规则") {
+                    add(MenuActionSpec("进入多选模式") {
                         selectionMode = true
                         selectedIndices = emptySet()
                     })
@@ -80,10 +80,10 @@ fun PolicyScreen(
     ) {
         section(title = { CupertinoText("规则（按顺序匹配）".sectionTitle()) }) {
             if (policies.isEmpty()) {
-                labeledRow("列表", "还没有自定义策略")
+                listEmptyStateHint("还没有自定义策略")
             } else {
                 policies.forEachIndexed { index, policy ->
-                    val captionText = "${policy.type.uppercase()} · ${policy.action.uppercase()}"
+                    val captionText = "${policyTypeLabel(policy.type)} · ${policyActionLabel(policy.action)}"
                     if (selectionMode) {
                         selectableRow(
                             title = policy.value.ifBlank { "未命名规则" },
@@ -103,4 +103,18 @@ fun PolicyScreen(
             }
         }
     }
+}
+
+private fun policyTypeLabel(type: String): String = when (type) {
+    "domain" -> "域名（含子域）"
+    "full" -> "域名（精确）"
+    "ip" -> "IP·CIDR"
+    else -> type.uppercase()
+}
+
+private fun policyActionLabel(action: String): String = when (action) {
+    "direct" -> "直连"
+    "proxy" -> "代理"
+    "block" -> "拦截"
+    else -> action.uppercase()
 }

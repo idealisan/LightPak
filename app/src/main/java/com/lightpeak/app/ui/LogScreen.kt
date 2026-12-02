@@ -7,6 +7,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
@@ -19,6 +22,7 @@ import io.github.robinpcrd.cupertino.ExperimentalCupertinoApi
 
 @OptIn(ExperimentalCupertinoApi::class)
 @Composable
+@Suppress("UNUSED_PARAMETER")
 fun LogScreen(
     vm: MainViewModel,
     listState: androidx.compose.foundation.lazy.LazyListState,
@@ -32,9 +36,17 @@ fun LogScreen(
         if (logs.isEmpty()) append("暂无日志") else append(logs.joinToString("\n"))
     }
     val scrollState = rememberScrollState()
+    // 仅当用户已经停在底部附近时才自动跟随新日志，避免上翻历史时被拽回底部。
+    val atBottom by remember {
+        derivedStateOf {
+            scrollState.maxValue == 0 || scrollState.value >= scrollState.maxValue - 200
+        }
+    }
 
     LaunchedEffect(text.length) {
-        scrollState.animateScrollTo(scrollState.maxValue)
+        if (atBottom) {
+            scrollState.animateScrollTo(scrollState.maxValue)
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -51,8 +63,8 @@ fun LogScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(scrollState)
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .verticalScroll(scrollState, overscrollEffect = rememberCupertinoOverscrollEffect())
+            .padding(horizontal = 18.dp, vertical = 8.dp)
             .padding(bottom = bottomPadding),
     ) {
         CupertinoText(text = text)
