@@ -132,8 +132,8 @@
 │ ── 目标地址配置 ──────────────────  │  ← 随上方选中项变化
 │ ┌────────────────────────────────┐ │
 │ │ 域名解析策略                    │ │  ← 内嵌单选分组（二选一，打勾）
-│ │   ● AsIs                     ✓ │ │
-│ │   ○ IPIfNonMatch               │ │
+│ │   ● 不做域名解析             ✓ │ │
+│ │   ○ 尝试解析为 IP              │ │
 │ └────────────────────────────────┘ │
 │ ┌────────────────────────────────┐ │
 │ │ 去广告                    [ ○ ] │ │  ← Switch（震动反馈）
@@ -182,7 +182,7 @@
 <h3>与底层能力的对应</h3>
 <table>
   <tr><th>UI 模式</th><th>底层行为</th></tr>
-  <tr><td>按目标地址白/黑名单</td><td>现有域名/IP 路由（domainStrategy、去广告、绕过大陆等），不改 TUN 的应用过滤</td></tr>
+  <tr><td>按目标地址白/黑名单</td><td>现有域名/IP 路由。原「绕过大陆」开关即等同于「按目标地址黑名单不走代理」，不再单独保留该开关</td></tr>
   <tr><td>按 APP 白名单走代理</td><td><code>VpnService.Builder.addAllowedApplication</code>（仅名单内 APP 进入隧道）</td></tr>
   <tr><td>按 APP 黑名单不走代理</td><td><code>VpnService.Builder.addDisallowedApplication</code>（名单内 APP 绕过隧道）</td></tr>
   <tr><td>本应用自身</td><td>始终 <code>addDisallowedApplication(packageName)</code>，防止 xray 出方向流量回环进 TUN</td></tr>
@@ -190,13 +190,17 @@
 
 <hr>
 
+<h2>已确认的设计决策</h2>
+<ul>
+  <li><strong>「绕过大陆」不再独立存在</strong>：它就是「按目标地址黑名单不走代理」模式，由该模式承载，全局页移除该开关。</li>
+  <li><strong>域名解析策略用直白中文</strong>：两个值为「不做域名解析」和「尝试解析为 IP」，界面不再出现 AsIs / IPIfNonMatch 等英文术语。</li>
+  <li><strong>APP 白名单与黑名单各自独立维护一份清单</strong>：数据结构分开存储，用户在黑白名单模式间切换时不会丢失各自之前的配置。</li>
+  <li><strong>所有多选都不做「全选 / 取消全选」</strong>：订阅分组、APP 名单等一律逐个勾选，不提供全选辅助按钮。</li>
+</ul>
+
 <h2>待用户确认的问题</h2>
 <ol>
-  <li>「绕过大陆」现有开关是否并入「按目标地址黑名单不走代理」模式，还是保留为独立 Switch？</li>
-  <li>域名解析策略的两个值是否沿用现有 <code>AsIs</code> / <code>IPIfNonMatch</code>？</li>
-  <li>APP 白名单与黑名单是否各自独立维护一份清单？</li>
   <li>路由策略页内嵌 APP 列表可能较长，是否需要限制高度 + 内部滚动，还是整页滚动？</li>
-  <li>分组筛选页在多选后是否需要「全选/取消全选」辅助按钮？</li>
 </ol>
 
 </body>
