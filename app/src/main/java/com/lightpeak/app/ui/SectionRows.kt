@@ -175,7 +175,7 @@ fun LazySectionScope.setActiveOrEditRow(
                 modifier = Modifier
                     .size(48.dp)
                     .clickable(onClick = onEdit),
-                contentAlignment = Alignment.Center,
+                contentAlignment = Alignment.CenterEnd,
             ) {
                 CupertinoSectionDefaults.LabelChevron()
             }
@@ -249,29 +249,11 @@ fun LazySectionScope.labeledPicker(
     onChange: (String) -> Unit,
     onPick: (ChoiceSpec) -> Unit,
 ) {
-    item { padding ->
-        Row(
-            modifier = Modifier
-                .padding(padding)
-                .fillMaxWidth()
-                .clickable { onPick(ChoiceSpec(label, options, value, onChange)) },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            CupertinoText(label)
-            Row(
-                modifier = Modifier.width(FieldValueWidth),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.End,
-            ) {
-                CupertinoText(
-                    options.firstOrNull { it.second == value }?.first ?: value,
-                    color = CupertinoTheme.colorScheme.accent,
-                )
-                CupertinoSectionDefaults.LabelChevron()
-            }
-        }
-    }
+    link(
+        onClick = { onPick(ChoiceSpec(label, options, value, onChange)) },
+        title = { CupertinoText(label) },
+        caption = { CupertinoText(options.firstOrNull { it.second == value }?.first ?: value) },
+    )
 }
 
 fun LazySectionScope.labeledTextPicker(

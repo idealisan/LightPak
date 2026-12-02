@@ -89,6 +89,7 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
         CupertinoIcons.Outlined.WrenchAndScrewdriver,
     )
     var route by remember { mutableStateOf(NavRoute()) }
+    var choice by remember { mutableStateOf<ChoiceSpec?>(null) }
     val title = when (route.kind) {
         "" -> titles[vm.selectedTab.value]
         "logs" -> "日志"
@@ -97,6 +98,7 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
         "server-edit" -> "编辑服务器"
         "subscription-edit" -> "编辑订阅"
         "policy-edit" -> "编辑规则"
+        "choice" -> choice?.title ?: "选择"
         else -> titles[vm.selectedTab.value]
     }
     val listState = rememberLazyListState()
@@ -106,7 +108,11 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
     var editSaveAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var topBarActions by remember { mutableStateOf<List<TopBarActionSpec>>(emptyList()) }
     var pendingDestructive by remember { mutableStateOf<MenuActionSpec?>(null) }
-    var choice by remember { mutableStateOf<ChoiceSpec?>(null) }
+    // Drafts live in MainScreen so they survive the edit page leaving the
+    // composition when a choice page is pushed on top.
+    var serverDraft by remember { mutableStateOf<com.lightpeak.app.data.ServerConfig?>(null) }
+    var policyDraft by remember { mutableStateOf<com.lightpeak.app.data.PolicyConfig?>(null) }
+    var choiceReturnRoute by remember { mutableStateOf(NavRoute()) }
     val back: () -> Unit = {
         route = NavRoute()
         menuActions = emptyList()
@@ -115,6 +121,8 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
         topBarActions = emptyList()
         pendingDestructive = null
         choice = null
+        serverDraft = null
+        policyDraft = null
     }
     // Each route owns its own menu/top-bar state; never let a previous screen's UI leak through.
     LaunchedEffect(route) {
@@ -123,10 +131,14 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
         pendingDestructive = null
     }
     // Hardware/system back must navigate back from a sub-page instead of exiting the app.
-    BackHandler(enabled = choice == null && pendingDestructive == null && route.kind.isNotEmpty()) {
-        back()
+    BackHandler(enabled = pendingDestructive == null && route.kind.isNotEmpty()) {
+        if (route.kind == "choice") {
+            route = choiceReturnRoute
+            choice = null
+        } else {
+            back()
+        }
     }
-    BackHandler(enabled = choice != null) { choice = null }
 
     val glassColor = CupertinoTheme.colorScheme.tertiarySystemBackground.copy(alpha = 0.72f)
     val hazeState = rememberHazeState()
@@ -327,14 +339,29 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
                     }
                     "logs" -> LogScreen(vm, listState, bottomPadding) { menuActions = it }
                     "domain", "dns" -> GlobalScreen(vm, onToggleVpn, current.kind, listState, bottomPadding) { route = NavRoute(it) }
-                    "server-edit" -> ServerEditScreen(vm, current.id ?: "", bottomPadding, back, { editSaveAction = it }, { choice = it })
+                    "server-edit" -> ServerEditScreen(
+                        vm, current.id ?: "", serverDraft, { serverDraft = it }, bottomPadding, back,
+                        { editSaveAction = it },
+                        { spec -> choice = spec; choiceReturnRoute = current; route = NavRoute("choice") },
+                    )
                     "subscription-edit" -> SubscriptionEditScreen(vm, current.id ?: "", bottomPadding, back) { editSaveAction = it }
-                    "policy-edit" -> PolicyEditScreen(vm, current.index, bottomPadding, back, { editSaveAction = it }, { choice = it })
+                    "policy-edit" -> PolicyEditScreen(
+                        vm, current.index, policyDraft, { policyDraft = it }, bottomPadding, back,
+                        { editSaveAction = it },
+                        { spec -> choice = spec; choiceReturnRoute = current; route = NavRoute("choice") },
+                    )
+                    "choice" -> choice?.let { spec ->
+                        ChoicePage(
+                            spec, bottomPadding,
+                            onSelected = { value ->
+                                spec.onSelect(value)
+                                route = choiceReturnRoute
+                                choice = null
+                            },
+                        )
+                    }
                     else -> GlobalScreen(vm, onToggleVpn, "", listState, bottomPadding) { route = NavRoute(it) }
                 }
-            }
-            choice?.let { spec ->
-                ChoicePage(spec, bottomPadding, onDismiss = { choice = null })
             }
         }
     }

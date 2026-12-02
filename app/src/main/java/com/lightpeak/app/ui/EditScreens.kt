@@ -25,6 +25,7 @@ import io.github.robinpcrd.cupertino.ExperimentalCupertinoApi
 import io.github.robinpcrd.cupertino.section.section
 import io.github.robinpcrd.cupertino.section.sectionTitle
 import io.github.robinpcrd.cupertino.section.switch
+import io.github.robinpcrd.cupertino.theme.CupertinoTheme
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -77,6 +78,8 @@ private val POLICY_ACTIONS = listOf("直连" to "direct", "代理" to "proxy", "
 fun ServerEditScreen(
     vm: MainViewModel,
     serverId: String,
+    initialDraft: com.lightpeak.app.data.ServerConfig?,
+    onDraftChange: (com.lightpeak.app.data.ServerConfig) -> Unit,
     bottomPadding: Dp,
     onBack: () -> Unit,
     onRegisterSave: (() -> Unit) -> Unit,
@@ -86,8 +89,9 @@ fun ServerEditScreen(
     val testStates by vm.testStates.collectAsState()
     val original = config.servers.firstOrNull { it.id == serverId }
     var draft by remember(serverId) {
-        mutableStateOf(original ?: ServerConfig(id = newId(), protocol = "vless", port = "443"))
+        mutableStateOf(initialDraft ?: original ?: ServerConfig(id = newId(), protocol = "vless", port = "443"))
     }
+    LaunchedEffect(draft) { onDraftChange(draft) }
     var error by remember(serverId) { mutableStateOf<String?>(null) }
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -358,6 +362,8 @@ fun SubscriptionEditScreen(
 fun PolicyEditScreen(
     vm: MainViewModel,
     index: Int,
+    initialDraft: PolicyConfig?,
+    onDraftChange: (PolicyConfig) -> Unit,
     bottomPadding: Dp,
     onBack: () -> Unit,
     onRegisterSave: (() -> Unit) -> Unit,
@@ -365,7 +371,8 @@ fun PolicyEditScreen(
 ) {
     val config by vm.config.collectAsState()
     val original = config.global.policies.getOrNull(index)
-    var draft by remember(index) { mutableStateOf(original ?: PolicyConfig()) }
+    var draft by remember(index) { mutableStateOf(initialDraft ?: original ?: PolicyConfig()) }
+    LaunchedEffect(draft) { onDraftChange(draft) }
     var error by remember(index) { mutableStateOf<String?>(null) }
     val clipboard = LocalClipboardManager.current
 
@@ -385,13 +392,18 @@ fun PolicyEditScreen(
         contentPadding = PaddingValues(bottom = bottomPadding),
         overscrollEffect = rememberCupertinoOverscrollEffect(),
     ) {
-        section(title = { CupertinoText("规则信息".sectionTitle()) }) {
-            hintRow(
-                "填写说明：类型决定匹配方式——「域名（含子域）」匹配该域名及其所有子域；" +
-                    "「域名（精确）」只匹配完全相同的域名；「IP·CIDR」填写 IP 地址或 CIDR 网段。" +
-                    "值只填写要匹配的目标，不要带协议、端口或路径。动作含义：直连=不走代理，" +
-                    "代理=经当前节点转发，拦截=拒绝连接。规则自上而下按顺序匹配，第一条命中的规则生效。",
-            )
+        section(title = {
+            androidx.compose.foundation.layout.Column {
+                CupertinoText("规则信息".sectionTitle())
+                CupertinoText(
+                    "类型决定匹配方式；值只填目标，动作直接连/代理/拦截。规则自上而下按顺序匹配。",
+                    style = CupertinoTheme.typography.body.copy(
+                        fontSize = CupertinoTheme.typography.body.fontSize * 2f / 3f,
+                    ),
+                    color = CupertinoTheme.colorScheme.secondaryLabel,
+                )
+            }
+        }) {
             labeledPicker("类型", draft.type, POLICY_TYPES, onChange = { draft = draft.copy(type = it) }, onPick = onPick)
             labeledField("值", draft.value) { draft = draft.copy(value = it.trim()) }
             labeledPicker("动作", draft.action, POLICY_ACTIONS, onChange = { draft = draft.copy(action = it) }, onPick = onPick)
