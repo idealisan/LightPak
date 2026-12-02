@@ -16,16 +16,18 @@ import io.github.robinpcrd.cupertino.section.sectionTitle
 import io.github.robinpcrd.cupertino.theme.CupertinoTheme
 
 /**
- * Full-screen choice page for one enum value. Rendered as a real navigation
- * route so it gets the standard top app bar and slide transition, matching
- * the domain/DNS choice pages.
+ * Full-screen choice page for one value. Selecting a row only updates the
+ * pending value shown by the checkmark — it never navigates away. The user
+ * leaves via the top-right Save button (apply) or the back button (discard),
+ * so the selection stays on screen long enough to be reviewed.
  */
 @OptIn(ExperimentalCupertinoApi::class)
 @Composable
 fun ChoicePage(
     spec: ChoiceSpec,
+    pending: String,
     bottomPadding: androidx.compose.ui.unit.Dp,
-    onSelected: (String) -> Unit,
+    onPendingChange: (String) -> Unit,
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -35,10 +37,10 @@ fun ChoicePage(
         section(title = { CupertinoText("选择一项".sectionTitle()) }) {
             spec.options.forEach { (label, value) ->
                 link(
-                    onClick = { onSelected(value) },
+                    onClick = { onPendingChange(value) },
                     title = { CupertinoText(label) },
                     trailingIcon = {
-                        if (spec.current == value) {
+                        if (pending == value) {
                             CupertinoIcon(
                                 imageVector = CupertinoIcons.Outlined.Checkmark,
                                 tint = CupertinoTheme.colorScheme.accent,

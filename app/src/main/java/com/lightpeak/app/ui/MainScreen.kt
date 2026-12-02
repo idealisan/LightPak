@@ -125,6 +125,30 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
     // composition when a choice page is pushed on top.
     var serverDraft by remember { mutableStateOf<com.lightpeak.app.data.ServerConfig?>(null) }
     var policyDraft by remember { mutableStateOf<com.lightpeak.app.data.PolicyConfig?>(null) }
+    // Selection is staged here: rows only move the checkmark, the top-bar Save
+    // button applies it. Back discards it.
+    var choicePending by remember { mutableStateOf<String?>(null) }
+    fun choiceSpecFor(kind: String): ChoiceSpec = when (kind) {
+        "domain" -> ChoiceSpec(
+            title = "域名策略",
+            options = listOf("AsIs" to "asis", "IPIfNonMatch" to "ipifnonmatch"),
+            current = vm.config.value.global.domainStrategy,
+            onSelect = { value -> vm.updateGlobal { cfg -> cfg.copy(domainStrategy = value) } },
+        )
+        "dns" -> ChoiceSpec(
+            title = "DNS 预设",
+            options = listOf(
+                "系统" to "system",
+                "阿里" to "ali",
+                "阿里 DoH" to "ali-doh",
+                "Cloudflare" to "cf",
+                "Cloudflare DoH" to "cf-doh",
+            ),
+            current = vm.config.value.global.dnsPreset,
+            onSelect = { value -> vm.updateGlobal { cfg -> cfg.copy(dnsPreset = value) } },
+        )
+        else -> ChoiceSpec("选择", emptyList(), "") {}
+    }
     fun push(next: NavRoute) {
         stack = stack + next
         menuExpanded = false
@@ -132,13 +156,14 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
         topBarActions = emptyList()
     }
 
-    /** Pop exactly one level. All back affordances (top bar, system, selection) use this. */
+    /** Pop exactly one level. All back affordances (top bar, system) use this. */
     fun pop() {
         if (stack.size <= 1) return
         stack = stack.dropLast(1)
         menuExpanded = false
         pendingDestructive = null
         topBarActions = emptyList()
+        choicePending = null
         if (stack.size == 1) {
             editSaveAction = null
             menuActions = emptyList()
@@ -157,6 +182,7 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
         pendingDestructive = null
         serverDraft = null
         policyDraft = null
+        choicePending = null
     }
 
     // Edit screens call this after save/delete/set-active, which ends the edit flow.
@@ -283,6 +309,16 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
                             onClick = { editSaveAction?.invoke() },
                             colors = CupertinoButtonDefaults.plainButtonColors(),
                         ) { CupertinoText("保存") }
+                    } else if (route.kind in listOf("choice", "domain", "dns") && choicePending != null) {
+                        // Saving is the only way to apply a staged selection. Back discards it.
+                        CupertinoButton(
+                            onClick = {
+                                val spec = if (route.kind == "choice") route.choice else choiceSpecFor(route.kind)
+                                spec?.let { it.onSelect(choicePending ?: it.current) }
+                                pop()
+                            },
+                            colors = CupertinoButtonDefaults.plainButtonColors(),
+                        ) { CupertinoText("保存") }
                     } else if (route.kind.isEmpty()) {
                         Row {
                             when (vm.selectedTab.value) {
@@ -364,34 +400,36 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
                 val current = entry.route
                 when (current.kind) {
                     "" -> when (vm.selectedTab.value) {
-                        0 -> GlobalScreen(vm, onToggleVpn, "", listState, bottomPadding) { push(NavRoute(it)) }
+                        0 -> GlobalScreen(vm, onToggleVpn, listState, bottomPadding) { name ->
+                            if (name == "domain" || name == "dns") {
+                                choicePending = choiceSpecFor(name).current
+                            }
+                            push(NavRoute(name))
+                        }
                         1 -> ServerScreen(vm, listState, bottomPadding, { nav -> push(nav) }, { menuActions = it }) { topBarActions = it }
                         2 -> SubscriptionScreen(vm, listState, bottomPadding, { nav -> push(nav) }, { menuActions = it }) { topBarActions = it }
                         3 -> PolicyScreen(vm, listState, bottomPadding, { nav -> push(nav) }, { menuActions = it }) { topBarActions = it }
                     }
                     "logs" -> LogScreen(vm, listState, bottomPadding) { menuActions = it }
-                    "domain", "dns" -> GlobalScreen(vm, onToggleVpn, current.kind, listState, bottomPadding) { push(NavRoute(it)) }
+                    "domain", "dns" -> {
+                        val spec = choiceSpecFor(current.kind)
+                        ChoicePage(spec, choicePending ?: spec.current, bottomPadding) { choicePending = it }
+                    }
                     "server-edit" -> ServerEditScreen(
                         vm, current.id ?: "", serverDraft, { serverDraft = it }, bottomPadding, back,
                         { editSaveAction = it },
-                        { spec -> push(NavRoute("choice", choice = spec)) },
+                        { spec -> choicePending = spec.current; push(NavRoute("choice", choice = spec)) },
                     )
                     "subscription-edit" -> SubscriptionEditScreen(vm, current.id ?: "", bottomPadding, back) { editSaveAction = it }
                     "policy-edit" -> PolicyEditScreen(
                         vm, current.index, policyDraft, { policyDraft = it }, bottomPadding, back,
                         { editSaveAction = it },
-                        { spec -> push(NavRoute("choice", choice = spec)) },
+                        { spec -> choicePending = spec.current; push(NavRoute("choice", choice = spec)) },
                     )
                     "choice" -> current.choice?.let { spec ->
-                        ChoicePage(
-                            spec, bottomPadding,
-                            onSelected = { value ->
-                                spec.onSelect(value)
-                                pop()
-                            },
-                        )
+                        ChoicePage(spec, choicePending ?: spec.current, bottomPadding) { choicePending = it }
                     }
-                    else -> GlobalScreen(vm, onToggleVpn, "", listState, bottomPadding) { push(NavRoute(it)) }
+                    else -> GlobalScreen(vm, onToggleVpn, listState, bottomPadding) { push(NavRoute(it)) }
                 }
             }
         }

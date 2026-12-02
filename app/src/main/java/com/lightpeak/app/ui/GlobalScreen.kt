@@ -23,15 +23,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.core.content.ContextCompat
 import com.lightpeak.app.vm.MainViewModel
 import com.lightpeak.app.vpn.VpnState
-import io.github.robinpcrd.cupertino.CupertinoIcon
 import io.github.robinpcrd.cupertino.CupertinoBorderedTextField
 import io.github.robinpcrd.cupertino.cancel
 import io.github.robinpcrd.cupertino.default
 import io.github.robinpcrd.cupertino.CupertinoAlertDialog
 import io.github.robinpcrd.cupertino.CupertinoText
 import io.github.robinpcrd.cupertino.ExperimentalCupertinoApi
-import io.github.robinpcrd.cupertino.icons.CupertinoIcons
-import io.github.robinpcrd.cupertino.icons.filled.CheckmarkCircle
 import io.github.robinpcrd.cupertino.section.link
 import io.github.robinpcrd.cupertino.section.section
 import io.github.robinpcrd.cupertino.section.sectionTitle
@@ -43,16 +40,10 @@ import io.github.robinpcrd.cupertino.theme.CupertinoTheme
 fun GlobalScreen(
     vm: MainViewModel,
     onToggleVpn: () -> Unit,
-    subPage: String,
     listState: androidx.compose.foundation.lazy.LazyListState,
     bottomPadding: Dp,
     onNavigate: (String) -> Unit,
 ) {
-    if (subPage.isNotEmpty()) {
-        ChoicePage(subPage, vm, bottomPadding, onNavigate)
-        return
-    }
-
     val config by vm.config.collectAsState()
     val global = config.global
     val error by VpnState.lastError.collectAsState()
@@ -217,51 +208,6 @@ fun GlobalScreen(
                 }) { CupertinoText("确定") }
             },
         )
-    }
-}
-
-@OptIn(ExperimentalCupertinoApi::class)
-@Composable
-private fun ChoicePage(which: String, vm: MainViewModel, bottomPadding: Dp, onNavigate: (String) -> Unit) {
-    val config by vm.config.collectAsState()
-    val options: List<Pair<String, String>> = when (which) {
-        "domain" -> listOf("AsIs" to "asis", "IPIfNonMatch" to "ipifnonmatch")
-        else -> listOf(
-            "系统" to "system",
-            "阿里" to "ali",
-            "阿里 DoH" to "ali-doh",
-            "Cloudflare" to "cf",
-            "Cloudflare DoH" to "cf-doh",
-        )
-    }
-    val current = when (which) {
-        "domain" -> config.global.domainStrategy
-        else -> config.global.dnsPreset
-    }
-    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomPadding), overscrollEffect = rememberCupertinoOverscrollEffect()) {
-        section(title = { CupertinoText("选择一项".sectionTitle()) }) {
-            options.forEach { (label, value) ->
-                link(
-                    onClick = {
-                        if (which == "domain") {
-                            vm.updateGlobal { cfg -> cfg.copy(domainStrategy = value) }
-                        } else {
-                            vm.updateGlobal { cfg -> cfg.copy(dnsPreset = value) }
-                        }
-                    },
-                    title = { CupertinoText(label) },
-                    trailingIcon = {
-                        if (current == value) {
-                            CupertinoIcon(
-                                imageVector = CupertinoIcons.Filled.CheckmarkCircle,
-                                tint = CupertinoTheme.colorScheme.accent,
-                                        contentDescription = "已选中",
-                            )
-                        }
-                    },
-                )
-            }
-        }
     }
 }
 
