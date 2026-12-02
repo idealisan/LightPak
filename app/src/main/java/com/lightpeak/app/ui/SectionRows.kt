@@ -135,42 +135,38 @@ fun LazySectionScope.setActiveOrEditRow(
     onSetActive: () -> Unit,
     onEdit: () -> Unit,
 ) {
-    item { padding ->
-        Row(
-            modifier = Modifier
-                .padding(padding)
-                .fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable(onClick = onSetActive),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (active && activeIcon != null) {
-                            CupertinoIcon(
-                                imageVector = activeIcon,
-                                tint = CupertinoTheme.colorScheme.accent,
-                                contentDescription = "当前节点",
-                                modifier = Modifier.size(13.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                        }
-                        CupertinoText(title, maxLines = 1)
-                    }
-                    CupertinoText(
-                        caption,
-                        maxLines = 1,
-                        style = CupertinoTheme.typography.body.copy(
-                            fontSize = CupertinoTheme.typography.body.fontSize * 2f / 3f,
-                        ),
-                        color = CupertinoTheme.colorScheme.secondaryLabel,
-                    )
-                }
+    // Standard link row: whole left side sets the active node, while the
+    // trailing chevron is a separate click target that opens the editor.
+    // The checkmark goes in the library's icon slot so its size, spacing and
+    // divider inset match every other Cupertino row.
+    link(
+        onClick = onSetActive,
+        icon = if (active && activeIcon != null) {
+            {
+                CupertinoIcon(
+                    imageVector = activeIcon,
+                    tint = CupertinoTheme.colorScheme.accent,
+                    contentDescription = "当前节点",
+                    modifier = Modifier.size(13.dp),
+                )
             }
+        } else null,
+        // Like the subscription rows, stack both lines in the title slot:
+        // link's caption slot is a single right-aligned value, not a subtitle.
+        title = {
+            Column {
+                CupertinoText(title, maxLines = 1)
+                CupertinoText(
+                    caption,
+                    maxLines = 1,
+                    style = CupertinoTheme.typography.body.copy(
+                        fontSize = CupertinoTheme.typography.body.fontSize * 2f / 3f,
+                    ),
+                    color = CupertinoTheme.colorScheme.secondaryLabel,
+                )
+            }
+        },
+        trailingIcon = {
             Box(
                 modifier = Modifier
                     .size(48.dp)
@@ -179,8 +175,8 @@ fun LazySectionScope.setActiveOrEditRow(
             ) {
                 CupertinoSectionDefaults.LabelChevron()
             }
-        }
-    }
+        },
+    )
 }
 
 /** A row used in multi-select mode: whole row toggles, checkbox reflects the state. */
