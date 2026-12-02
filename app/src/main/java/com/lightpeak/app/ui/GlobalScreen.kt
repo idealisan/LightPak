@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
@@ -16,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.KeyboardType
@@ -31,7 +33,7 @@ import io.github.robinpcrd.cupertino.CupertinoAlertDialog
 import io.github.robinpcrd.cupertino.CupertinoText
 import io.github.robinpcrd.cupertino.ExperimentalCupertinoApi
 import io.github.robinpcrd.cupertino.icons.CupertinoIcons
-import io.github.robinpcrd.cupertino.icons.filled.CheckmarkCircle
+import io.github.robinpcrd.cupertino.icons.outlined.Checkmark
 import io.github.robinpcrd.cupertino.section.link
 import io.github.robinpcrd.cupertino.section.section
 import io.github.robinpcrd.cupertino.section.sectionTitle
@@ -249,14 +251,16 @@ private fun ChoicePage(which: String, vm: MainViewModel, bottomPadding: Dp, onNa
                         } else {
                             vm.updateGlobal { cfg -> cfg.copy(dnsPreset = value) }
                         }
+                        onNavigate("")
                     },
                     title = { CupertinoText(label) },
                     trailingIcon = {
                         if (current == value) {
                             CupertinoIcon(
-                                imageVector = CupertinoIcons.Filled.CheckmarkCircle,
+                                imageVector = CupertinoIcons.Outlined.Checkmark,
                                 tint = CupertinoTheme.colorScheme.accent,
-                                        contentDescription = "已选中",
+                                contentDescription = "已选中",
+                                modifier = Modifier.size(20.dp),
                             )
                         }
                     },

@@ -2,9 +2,11 @@ package com.lightpeak.app.ui
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import io.github.robinpcrd.cupertino.CupertinoIcon
 import io.github.robinpcrd.cupertino.CupertinoText
 import io.github.robinpcrd.cupertino.ExperimentalCupertinoApi
@@ -43,6 +45,7 @@ fun ChoicePage(
                                 imageVector = CupertinoIcons.Outlined.Checkmark,
                                 tint = CupertinoTheme.colorScheme.accent,
                                 contentDescription = "已选中",
+                                modifier = Modifier.size(20.dp),
                             )
                         }
                     },

@@ -51,7 +51,7 @@ import io.github.robinpcrd.cupertino.cancel
 import io.github.robinpcrd.cupertino.destructive
 import io.github.robinpcrd.cupertino.icons.CupertinoIcons
 import io.github.robinpcrd.cupertino.icons.filled.Bell
-import io.github.robinpcrd.cupertino.icons.outlined.CheckmarkCircle
+import io.github.robinpcrd.cupertino.icons.outlined.Checkmark
 import io.github.robinpcrd.cupertino.icons.filled.House
 import io.github.robinpcrd.cupertino.icons.filled.PersonCropSquare
 import io.github.robinpcrd.cupertino.icons.outlined.ChevronBackward
@@ -188,10 +188,10 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
                                     },
                                     selectionIcon = {
                                         CupertinoIcon(
-                                            imageVector = CupertinoIcons.Outlined.CheckmarkCircle,
+                                            imageVector = CupertinoIcons.Outlined.Checkmark,
                                             tint = CupertinoTheme.colorScheme.accent,
                                         contentDescription = null,
-                                            modifier = Modifier.size(12.dp),
+                                            modifier = Modifier.size(20.dp),
                                         )
                                     },
                                     title = { CupertinoText(spec.label) },
