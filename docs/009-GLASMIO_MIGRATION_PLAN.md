@@ -216,5 +216,5 @@ compose-cupertino 3.3.1 的 POM 明确声明 **Kotlin 2.2.10 / org.jetbrains.com
 - compose-cupertino POM：`~/.gradle/caches/modules-2/files-2.1/io.github.robinpcrd/cupertino/3.3.1/8943fd8900f71607d29afeca5092ca0a8802a15b/cupertino-3.3.1.pom`。
 - Glasmio 信息：`TMP/glasmio-migration/Glasmio/` 下的 `README.md`、`CHANGELOG.md`、`MIGRATION.md`、`build.gradle.kts`、`gradle.properties`、各 `glasmio-*/build.gradle.kts`、`docs/components.md`、`docs/migration-dependencies.md`、`.github/workflows/release.yml`。
 - Maven Central 可用性：`search.maven.org` Solr API（2026-12-02 两次查询 `numFound: 0`，系索引滞后）；直连 POM `repo1.maven.org/maven2/io/github/neoruaa/glasmio/glasmio-ui/0.1.4/glasmio-ui-0.1.4.pom` 核验为有效 AAR POM（本机 curl 429，WebFetch 成功）。
-- 队友互补调研：`docs/GLASMIO_RESEARCH.md`（库能力、组件对照表、分阶段 spike 建议、证据索引）。
+- 队友互补调研：`docs/010-GLASMIO_RESEARCH.md`（库能力、组件对照表、分阶段 spike 建议、证据索引）。
 - 项目规则：`C:\Users\songcheng1\developer\pp\LightPak\AGENTS.md`、`C:\Users\songcheng1\developer\AGENTS.md`。

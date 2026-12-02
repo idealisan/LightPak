@@ -3,7 +3,7 @@
 审查人：ui-audit-2（LightPeak UX 团队）
 日期：2026-12-01
 范围：`app/src/main/java/com/lightpeak/app/ui/*`、`vm/MainViewModel.kt`、`vpn/*`、`MainActivity.kt`
-依据：Apple HIG（Bars / Navigation / Menus / Lists / Materials / Motion）、compose-cupertino **3.3.1** 库字节码（`TMP/cupertino-inspect/cupertino/classes.jar`、`cupertino-core/classes.jar`，由项目内已提取的 AAR 反查 API 与默认值）、`docs/UX_GUIDELINES.md`。
+依据：Apple HIG（Bars / Navigation / Menus / Lists / Materials / Motion）、compose-cupertino **3.3.1** 库字节码（`TMP/cupertino-inspect/cupertino/classes.jar`、`cupertino-core/classes.jar`，由项目内已提取的 AAR 反查 API 与默认值）、`docs/001-UX_GUIDELINES.md`。
 
 > 说明：`TMP/*.png` 截图时间为 12-01 22:35–23:04，均早于当前未提交改动（顶栏 ellipsis 改造），**不能作为当前代码的证据**。本报告结论全部来自当前源码与库 API/默认值，不凭审美判断。
 
@@ -90,7 +90,7 @@
 
 ### P1-9 转场未处理 Reduce Motion / 无手势返回
 - 位置：`MainScreen.kt:208-218`（固定 350ms `AnimatedContent`）。
-- 事实：`docs/UX_GUIDELINES.md:31-37,72` 已记录库有 `cupertinoPredictiveBackAnimation` / `cupertinoStackAnimator`；当前实现既没有可中断手势，也没有 `Reduce Motion` 分支。
+- 事实：`docs/001-UX_GUIDELINES.md:31-37,72` 已记录库有 `cupertinoPredictiveBackAnimation` / `cupertinoStackAnimator`；当前实现既没有可中断手势，也没有 `Reduce Motion` 分支。
 - 修复：最低成本是在 `LocalContext` 读 `AccessibilityManager.isReduceMotionEnabled`，开启时改 `fadeIn/fadeOut`；下一步再接库的 predictive back。
 
 ### P1-10 通知权限流程缺少理由说明与状态复核

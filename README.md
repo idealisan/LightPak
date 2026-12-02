@@ -47,7 +47,7 @@ xray-core（预构建 AAR，含 sun-ray 的补丁：geo 资产内存注入 + all
 
 项目支持 **arm64-v8a** 与 **x86_64** 两种 ABI；其他 ABI 暂不支持。两个 ABI 的 AAR 都是预构建产物，日常构建无需 Go 工具链。
 
-签名 release 构建需要提供四个环境变量（见 [docs/SIGNING.md](docs/SIGNING.md)）：
+签名 release 构建需要提供四个环境变量（见 [docs/011-SIGNING.md](docs/011-SIGNING.md)）：
 
 ```bash
 export LP_KEYSTORE_FILE=/path/to/lightpak-release.jks

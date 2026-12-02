@@ -188,7 +188,7 @@ if (showDeleteSheet) CupertinoActionSheet(
 - 选择模式的 `link` 必须去掉 chevron（`trailingIcon = {}`），用勾选标记表示选择态；这与 ux-research 的"导航型 link 与选项型勾选不可混用"一致。
 - 触控目标 ≥44pt；删除用 `CupertinoColors.systemRed` 并二次确认。
 - 与现有右上角菜单的关系：选择模式激活时隐藏 `…` 菜单和 tab bar，避免两套操作语义并存；退出后恢复。**必须用一个 `selectionMode` state 统一驱动顶栏、底栏与列表行的分支**，不要在各处分别记 `menuExpanded` 等局部状态，否则 `Box` 锚点随菜单一起移除后可能残留状态。
-- 页面转场与半透明栏沿用 `docs/UX_GUIDELINES.md` 的 P0/P1 结论，不重复造轮子。
+- 页面转场与半透明栏沿用 `docs/001-UX_GUIDELINES.md` 的 P0/P1 结论，不重复造轮子。
 
 ### 6.4 批量操作的目标选择语义（必须对齐桌面）
 

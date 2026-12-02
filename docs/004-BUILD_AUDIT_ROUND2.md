@@ -61,7 +61,7 @@
 
 ### [低] 品牌名残留（不影响构建，建议统一）
 
-- 位置：`.github/workflows/build.yml:113,121,136`；`docs/SIGNING.md:13,28-29,32,47,50-52`；`README.md:48,50`；`app/src/main/java/com/lightpeak/app/vpn/LightPeakVpnService.kt:27`
+- 位置：`.github/workflows/build.yml:113,121,136`；`docs/011-SIGNING.md:13,28-29,32,47,50-52`；`README.md:48,50`；`app/src/main/java/com/lightpeak/app/vpn/LightPeakVpnService.kt:27`
 - 问题：品牌已改为 LightPeak（README 标题、Manifest label `LightPeak`、产物名 `LightPeak-*`），但仍有：
   - CI artifact 名 `lightpak-arm64-debug` / `lightpak-arm64-release-signed`；
   - keystore 文件名/别名 `lightpak-release.jks` / `lightpak`；
@@ -92,7 +92,7 @@
 
 - 初始 `git status`（23:46:12）中 `app/src/main/java/com/lightpeak/app/vpn/LightPeakVpnService.kt` **未修改**；23:48 复查时已出现 TrafficStats 相关改动（`useTrafficStats`、速度统计分支）。
 - `MainViewModel.kt` mtime 23:47:56，`GlobalScreen.kt` mtime 23:46:58，均晚于本轮审查开始时间。
-- 当前未提交清单（23:48 快照）：修改 11 个（`README.md`、`app/build.gradle.kts`、7 个 UI 文件、`MainViewModel.kt`、`LightPeakVpnService.kt`），新增 3 个（`ui/EditScreens.kt`、`docs/FEATURE_PARITY.md`、`docs/UX_GUIDELINES.md`）。
+- 当前未提交清单（23:48 快照）：修改 11 个（`README.md`、`app/build.gradle.kts`、7 个 UI 文件、`MainViewModel.kt`、`LightPeakVpnService.kt`），新增 3 个（`ui/EditScreens.kt`、`docs/002-FEATURE_PARITY.md`、`docs/001-UX_GUIDELINES.md`）。
 - 建议：待变更稳定后重新跑一次 `git status` 与构建，再决定打 `v0.2.2` tag。按 `AGENTS.md`，GitHub 远程仓库应尽快 commit/push，避免改动堆积。
 
 ---

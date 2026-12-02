@@ -2,7 +2,7 @@
 
 - 审查日期：2026-12-01 23:48（PST）
 - 审查范围：仅 `/Users/songcheng/Developer/LightPak` 项目内文件；未访问用户主目录、未 scanning `~/.gradle`/`~/.android`/`~/Library`。
-- 审查方式：逐文件只读代码审查 + 交叉引用 UI → ViewModel → Service → Go bridge 的完整调用链；对照 `docs/FEATURE_PARITY.md`，但该文档部分结论已过时，**本报告以当前工作区代码为准**。
+- 审查方式：逐文件只读代码审查 + 交叉引用 UI → ViewModel → Service → Go bridge 的完整调用链；对照 `docs/002-FEATURE_PARITY.md`，但该文档部分结论已过时，**本报告以当前工作区代码为准**。
 - 唯一写入文件：本文档。未修改任何代码。
 
 ## 0. 结论摘要
@@ -154,7 +154,7 @@
 
 ---
 
-## 4. 与现有 `docs/FEATURE_PARITY.md` 的差异（供 team-lead 核对）
+## 4. 与现有 `docs/002-FEATURE_PARITY.md` 的差异（供 team-lead 核对）
 
 该文档写于 earlier snapshot，以下结论**已过时**，请勿据此重复派单：
 

@@ -32,7 +32,7 @@
 | P2-2 | UI 订阅地址脱敏保留首段路径，订阅 token 常位于此，仍会泄露 | `ui/SubscriptionScreen.kt:73-79` |
 | P2-3 | 分享链接复制把明文凭据静默写入剪贴板，无确认/警示 | `ui/EditScreens.kt:115-118`、`ui/ServerScreen.kt:55-57`、`vm/MainViewModel.kt:210-212` |
 | P2-4 | debug receiver 导出且无权限保护；`ACTION_TEST_CONFIG` 绕过 `persistBlocked` 覆盖损坏配置 | `app/src/debug/java/com/lightpeak/app/vpn/DebugStartReceiver.kt:11-22`、`:40-42`、`app/src/debug/AndroidManifest.xml:5-7` |
-| P2-5 | `SIGNING.md` 指引把 keystore、密码备份、全部 secrets 明文放在项目 `TMP/` | `docs/SIGNING.md:20-30` |
+| P2-5 | `011-SIGNING.md` 指引把 keystore、密码备份、全部 secrets 明文放在项目 `TMP/` | `docs/011-SIGNING.md:20-30` |
 | P2-6 | `persistBlocked` 置位后无任何恢复入口，用户无法自行从配置错误中恢复 | `data/ConfigRepository.kt:24-25`、`:66-70`、`vm/MainViewModel.kt:73-81` |
 | P2-7 | `shareServer()` 未捕获 Go 返回错误，异常协议/空地址时会抛到 Compose 点击回调导致崩溃 | `vm/MainViewModel.kt:210-212` |
 | P2-8 | （原 P1-1，已降级并修订）「复制订阅地址」当前复制脱敏后的 `scheme://host`，功能失效；应恢复复制原文 + 确认提示 | `ui/EditScreens.kt:174`、`ui/SubscriptionScreen.kt:78-83` |
@@ -173,7 +173,7 @@
 
 ### P2-5 签名 secrets 明文落在项目 TMP
 
-- **位置**：`docs/SIGNING.md:20-30`。
+- **位置**：`docs/011-SIGNING.md:20-30`。
 - **问题**：文档指引把 keystore、`.signing-pass`、含全部四个 secret 的 `github-secrets.txt` 明文放在项目 `TMP/`。虽然 `TMP/` 已 gitignore（`.gitignore:2`），但仍位于仓库目录内，可能被同步工具/打包脚本误带走，且密码备份长期留存。
 - **修复建议**：在 GitHub 配置完 secrets 后删除 `TMP/github-secrets.txt` 与 `TMP/.signing-pass`；文档改为推荐从密码管理器读取，不再把明文清单作为「已准备好的数据」长期保留。**注意**：本审查未读取这些文件的实际内容。
 

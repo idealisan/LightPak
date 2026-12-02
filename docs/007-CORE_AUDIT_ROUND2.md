@@ -26,7 +26,7 @@
 | 编号 | 位置 | 问题 | 严重程度 | 建议 | 证据 |
 |---|---|---|---|---|---|
 | A-1 | `gobridge/core.go:373-385` | 两个开关都关时 `inbounds` 为空数组；`BuildConfig` 仍是可导出的 JNI API（`Gobridge.java:40`） | 低 | Kotlin 侧 `LightPeakVpnService.kt:132-134` 已保证此时不启动内核，故实际无空 inbound 实例；可在 `BuildConfig` 中直接返回错误以防御误用 | 已验证 |
-| A-2 | `sun-ray/core.go:29-61,372` vs `gobridge/core.go:29-62,376` | sun-ray 的 `globalConfig` 没有 `proxyEnabled`/`speedNotification`，且其 mixed inbound 无条件加入 | 提示 | LightPeak JSON 被 sun-ray 读取时两个新字段被忽略、行为退化为 sun-ray 原样（可用）；反向读取 sunray.json 也正常。`FEATURE_PARITY.md` 应注明这两字段为 Android 专有 | 已验证 |
+| A-2 | `sun-ray/core.go:29-61,372` vs `gobridge/core.go:29-62,376` | sun-ray 的 `globalConfig` 没有 `proxyEnabled`/`speedNotification`，且其 mixed inbound 无条件加入 | 提示 | LightPeak JSON 被 sun-ray 读取时两个新字段被忽略、行为退化为 sun-ray 原样（可用）；反向读取 sunray.json 也正常。`002-FEATURE_PARITY.md` 应注明这两字段为 Android 专有 | 已验证 |
 
 ---
 
