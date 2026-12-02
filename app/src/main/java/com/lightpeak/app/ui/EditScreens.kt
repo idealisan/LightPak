@@ -392,18 +392,8 @@ fun PolicyEditScreen(
         contentPadding = PaddingValues(bottom = bottomPadding),
         overscrollEffect = rememberCupertinoOverscrollEffect(),
     ) {
-        section(title = {
-            androidx.compose.foundation.layout.Column {
-                CupertinoText("规则信息".sectionTitle())
-                CupertinoText(
-                    "类型决定匹配方式；值只填目标，动作直接连/代理/拦截。规则自上而下按顺序匹配。",
-                    style = CupertinoTheme.typography.body.copy(
-                        fontSize = CupertinoTheme.typography.body.fontSize * 2f / 3f,
-                    ),
-                    color = CupertinoTheme.colorScheme.secondaryLabel,
-                )
-            }
-        }) {
+        section(title = { CupertinoText("规则信息".sectionTitle()) }) {
+            hintRow("类型决定匹配方式；值只填目标；动作：直连/代理/拦截。规则自上而下按顺序匹配。")
             labeledPicker("类型", draft.type, POLICY_TYPES, onChange = { draft = draft.copy(type = it) }, onPick = onPick)
             labeledField("值", draft.value) { draft = draft.copy(value = it.trim()) }
             labeledPicker("动作", draft.action, POLICY_ACTIONS, onChange = { draft = draft.copy(action = it) }, onPick = onPick)
