@@ -31,7 +31,7 @@ func parseTunMTU(raw string) (float64, bool) {
 // tunInbound renders the TUN inbound for the given settings. The
 // routes send the traffic into the interface, and xray keeps its own
 // connections out of it, so the proxy does not loop into itself.
-func tunInbound(g *globalConfig) map[string]any {
+func tunInbound(g *globalConfig, helper bool) map[string]any {
 	name := tunNameFor(g)
 	mtu := int(g.TunMTU)
 	if mtu <= 0 {
@@ -61,6 +61,10 @@ func tunInbound(g *globalConfig) map[string]any {
 	}
 	return map[string]any{
 		"tag": "tun-in", "protocol": "tun", "port": 0,
+		// Same sniffing as mixed-in: on Android the TUN destination is an IP
+		// from the (possibly poisoned) system resolver, so the domain must be
+		// recovered from the payload for routing and for the proxy outbound.
+		"sniffing": buildSniffing(helper),
 		"settings": settings,
 	}
 }

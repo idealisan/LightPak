@@ -261,6 +261,19 @@ var localDomainRules = []string{
 	"domain:tendawifi.com",
 }
 
+// buildSniffing recovers the destination domain from the payload. Behind the
+// Android VPN TUN the destination starts as an IP (the system resolver may be
+// poisoned), so sniffing must replace the address with the name from
+// ClientHello/HTTP — metadataOnly/routeOnly would keep the bad IP.
+func buildSniffing(helper bool) map[string]any {
+	return map[string]any{
+		"enabled":      true,
+		"destOverride": []string{"http", "tls", "quic"},
+		"metadataOnly": !helper && !androidMode,
+		"routeOnly":    !helper && !androidMode,
+	}
+}
+
 // buildJSON renders the server fields and the shared global settings into a
 // full xray JSON config, with stats and policy enabled so the UI can read
 // traffic counters.
@@ -352,15 +365,7 @@ func (c *serverConfig) buildJSON(g *globalConfig) ([]byte, error) {
 	// client that asks for a domain itself, as a browser using the system
 	// proxy does, already names the destination, so there sniffing only
 	// reads the metadata for routing and the original address stays.
-	sniffing := map[string]any{
-		"enabled":      true,
-		"destOverride": []string{"http", "tls", "quic"},
-		// Behind the Android VPN TUN the destination starts as an IP, so
-		// sniffing must recover the domain from the payload and replace
-		// the address, exactly like sun-ray's privileged helper mode.
-		"metadataOnly": !helper && !androidMode,
-		"routeOnly":    !helper && !androidMode,
-	}
+	sniffing := buildSniffing(helper)
 
 	inbounds := []any{}
 	// Mixed inbound: one port auto-detects SOCKS and HTTP clients.
@@ -373,7 +378,7 @@ func (c *serverConfig) buildJSON(g *globalConfig) ([]byte, error) {
 		})
 	}
 	if g.TunEnabled && (!androidMode || !helper) {
-		inbounds = append(inbounds, tunInbound(g))
+		inbounds = append(inbounds, tunInbound(g, helper))
 	}
 	// The routing strategy is the user's, behind the TUN too. There the
 	// domains it would resolve are the ones sniffing recovered, and the
