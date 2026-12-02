@@ -23,12 +23,22 @@ go install "golang.org/x/mobile/cmd/gomobile@${GOMOBILE_VERSION}"
 # 固定版本的 gomobile init 没有 -ndk 参数，通过 ANDROID_NDK_HOME 环境变量定位 NDK。
 gomobile init
 
+# gobridge/go.mod 的 replace 使用相对路径 ../../sun-ray/xray-core，
+# 要求 sun-ray 与本仓库同级目录，且 xray-core 子模块已初始化并打过补丁。
 cd "$(dirname "$0")/../gobridge"
-gomobile bind \
-  -target=android/arm64 \
-  -androidapi 24 \
-  -ldflags=-checklinkname=0 \
-  -o ../app/libs/xray.aar \
-  .
 
-echo "AAR 已生成：app/libs/xray.aar"
+build_aar() {
+  local target="$1"
+  local output="$2"
+  gomobile bind \
+    -target="$target" \
+    -androidapi 24 \
+    -ldflags=-checklinkname=0 \
+    -o "$output" \
+    .
+}
+
+build_aar android/arm64 ../app/libs/xray.aar
+build_aar android/amd64 ../app/libs/xray-x86_64.aar
+
+echo "AAR 已生成：app/libs/xray.aar、app/libs/xray-x86_64.aar"

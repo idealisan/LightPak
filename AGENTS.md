@@ -49,8 +49,8 @@
 - xray-core 以库形式嵌入（gomobile AAR），与 Kotlin 同进程；配置 JSON 字段与 sun-ray 的 `~/sunray.json` 保持兼容。
 - gobridge 复制 sun-ray 的纯逻辑时保留 JSON 字段名与 `buildJSON` 流程原样，避免 Kotlin 模型与 Go 漂移。
 - 本地 `replace` 指向 sun-ray 的 xray-core 子模块仅用于重新生成 AAR；**AAR 是预构建产物，随仓库提交**，GitHub Actions 只负责编译 APK，不在 CI 里跑 gomobile。
-- 重新生成 AAR 时使用 arm64 单架构：`gomobile bind -target=android/arm64 -androidapi 24 -ldflags=-checklinkname=0 -o app/libs/xray.aar ./gobridge`。
-- APK 目前**只支持 arm64-v8a**；x86 / armv7 短期不做，有需求再评估。
+- 重新生成 AAR 时按架构分别生成：`gomobile bind -target=android/arm64 -androidapi 24 -ldflags=-checklinkname=0 -o app/libs/xray.aar ./gobridge` 与 `gomobile bind -target=android/amd64 -androidapi 24 -ldflags=-checklinkname=0 -o app/libs/xray-x86_64.aar ./gobridge`；`scripts/regenerate-aar.sh` 不带参数时同时生成两个。
+- APK 同时支持 **arm64-v8a** 与 **x86_64**（默认 arm64，传 `-Plightpeak.abi=x86_64` 或 `ORG_GRADLE_PROJECT_lightpeak.abi=x86_64` 构建 x86_64）；其他 ABI 暂不做。
 
 ## 依赖版本锁定（保证以后仍可构建）
 

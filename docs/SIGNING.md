@@ -54,6 +54,6 @@ printf 'LP_KEYSTORE_BASE64=%s\nLP_KEYSTORE_PASSWORD=%s\nLP_KEY_ALIAS=lightpak\nL
 
 ## CI 行为
 
-- `push` 到 `master` / PR / 手动触发：跑单测 + 构建 debug APK，上传 artifact。
-- 推送 `v*` tag：除上述产物外，若配置了签名 secrets，还会把已签名 release APK 附加到 GitHub Release。
-- APK 目前只包含 `arm64-v8a` 架构。
+- `push` 到 `master` / PR / 手动触发：跑单测 + 构建 arm64-v8a 与 x86_64 两个 debug APK，分别上传 artifact。
+- 推送 `v*` tag：若配置了签名 secrets，构建两个 ABI 的已签名 release APK，校验签名后一起附加到 GitHub Release。
+- APK 同时包含 `arm64-v8a` 与 `x86_64` 两个独立产物（分别构建、分别签名、分别命名）。

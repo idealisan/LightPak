@@ -59,6 +59,6 @@ require (
 	lukechampine.com/blake3 v1.4.1 // indirect
 )
 
-replace github.com/xtls/xray-core => /Users/songcheng/Developer/sun-ray/xray-core
+replace github.com/xtls/xray-core => ../../sun-ray/xray-core
 
 tool golang.org/x/mobile/cmd/gobind

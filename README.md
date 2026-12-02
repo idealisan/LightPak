@@ -36,11 +36,16 @@ xray-core（预构建 AAR，含 sun-ray 的补丁：geo 资产内存注入 + all
 要求：JDK 17、Android SDK Platform 36、Android NDK `29.0.14033849`（仅重新生成 AAR 时需要）。
 
 ```bash
+# arm64-v8a（默认）
 ./gradlew :app:assembleDebug
 # 输出：app/build/outputs/apk/debug/app-debug.apk
+
+# x86_64（模拟器 / Intel 设备）
+./gradlew :app:assembleDebug -Plightpeak.abi=x86_64
+# PowerShell：先设 $env:ORG_GRADLE_PROJECT_lightpeak.abi='x86_64'，再执行 ./gradlew :app:assembleDebug
 ```
 
-项目**只支持 arm64-v8a**；x86 / armv7 短期不做。
+项目支持 **arm64-v8a** 与 **x86_64** 两种 ABI；其他 ABI 暂不支持。两个 ABI 的 AAR 都是预构建产物，日常构建无需 Go 工具链。
 
 签名 release 构建需要提供四个环境变量（见 [docs/SIGNING.md](docs/SIGNING.md)）：
 
@@ -49,12 +54,13 @@ export LP_KEYSTORE_FILE=/path/to/lightpak-release.jks
 export LP_KEYSTORE_PASSWORD=...
 export LP_KEY_ALIAS=lightpak
 export LP_KEY_PASSWORD=...
-./gradlew :app:assembleRelease
+./gradlew :app:assembleRelease                       # arm64-v8a
+./gradlew :app:assembleRelease -Plightpeak.abi=x86_64 # x86_64
 ```
 
 ## 重新生成 AAR
 
-`app/libs/xray.aar` 是预构建产物，已提交仓库；日常开发无需 Go 工具链。需要重新生成时：
+`app/libs/xray.aar`（arm64）与 `app/libs/xray-x86_64.aar`（x86_64）都是预构建产物，已提交仓库；日常开发无需 Go 工具链。需要重新生成时（不带参数会同时生成两个）：
 
 ```bash
 ./scripts/regenerate-aar.sh
@@ -66,10 +72,10 @@ export LP_KEY_PASSWORD=...
 
 `.github/workflows/build.yml`：
 
-- push / PR / 手动触发：跑单测 + 构建 debug APK，上传 artifact
-- 配了签名 secrets 的 push（含 master）/ 手动触发：也会构建**签名 release APK**，用 `apksigner verify` 校验签名后上传 release artifact；不会创建 Release
-- 推送 `v*` tag：先断言 tag 与 `versionName` 一致，只构建并上传**签名 release APK**；由独立的 release job 创建 GitHub Release 挂载该 APK
-- 发布产物命名：`LightPeak-<version>-arm64-v8a.apk`（例如 `LightPeak-0.2.2-arm64-v8a.apk`）
+- push / PR / 手动触发：跑单测 + 构建 arm64-v8a 与 x86_64 两个 debug APK，分别上传 artifact
+- 配了签名 secrets 的 push（含 master）/ 手动触发：也会构建**两个 ABI 的签名 release APK**，用 `apksigner verify` 校验签名后上传 release artifact；不会创建 Release
+- 推送 `v*` tag：先断言 tag 与 `versionName` 一致，只构建并上传**两个 ABI 的签名 release APK**；由独立的 release job 创建 GitHub Release 同时挂载两个 APK
+- 发布产物命名：`LightPeak-<version>-arm64-v8a.apk` 与 `LightPeak-<version>-x86_64.apk`（例如 `LightPeak-0.2.2-arm64-v8a.apk`、`LightPeak-0.2.2-x86_64.apk`）
 
 发布流程：
 
