@@ -118,12 +118,16 @@ jobs:
           env 'ORG_GRADLE_PROJECT_lightpeak.abi=x86_64' ./gradlew :app:assembleRelease --console=plain
           cp app/build/outputs/apk/release/app-release.apk \
              "app/build/outputs/apk/release/LightPeak-${VERSION}-x86_64.apk"
+          echo "release 输出目录:"
+          ls -la app/build/outputs/apk/release/
 
       # 上传/发布前校验签名，apksigner verify 失败会直接终结该 step。
       - name: Verify release APK signatures
         if: env.LP_KEYSTORE_BASE64 != ''
         run: |
           set -e
+          echo "verify 看到的 release 输出目录:"
+          ls -la app/build/outputs/apk/release/ || true
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}"
           APKSIGNER=$(find "$SDK_ROOT/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -1)
           if [ -z "$APKSIGNER" ]; then
