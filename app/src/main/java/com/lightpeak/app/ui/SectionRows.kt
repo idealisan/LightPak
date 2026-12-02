@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -137,39 +138,51 @@ fun LazySectionScope.setActiveOrEditRow(
 ) {
     // Standard link row: whole left side sets the active node, while the
     // trailing chevron is a separate click target that opens the editor.
-    // The checkmark goes in the library's icon slot so its size, spacing and
-    // divider inset match every other Cupertino row.
     link(
         onClick = onSetActive,
-        icon = if (active && activeIcon != null) {
-            {
-                CupertinoIcon(
-                    imageVector = activeIcon,
-                    tint = CupertinoTheme.colorScheme.accent,
-                    contentDescription = "当前节点",
-                    modifier = Modifier.size(13.dp),
-                )
-            }
-        } else null,
-        // Like the subscription rows, stack both lines in the title slot:
+        // The checkmark stays in the first title line instead of link's icon
+        // slot: the icon slot adds extra row height and makes server rows
+        // taller than subscription rows.
+        // Like subscription rows, both lines live in the title slot because
         // link's caption slot is a single right-aligned value, not a subtitle.
         title = {
+            // Pin both lines to fixed heights so the row height never depends
+            // on the glyph metrics of the text (Latin captions otherwise
+            // measure shorter than CJK ones). 20dp + 16dp matches a standard
+            // subscription row at 143px.
             Column {
-                CupertinoText(title, maxLines = 1)
-                CupertinoText(
-                    caption,
-                    maxLines = 1,
-                    style = CupertinoTheme.typography.body.copy(
-                        fontSize = CupertinoTheme.typography.body.fontSize * 2f / 3f,
-                    ),
-                    color = CupertinoTheme.colorScheme.secondaryLabel,
-                )
+                Row(
+                    modifier = Modifier.height(20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (active && activeIcon != null) {
+                        Box(modifier = Modifier.width(16.dp)) {
+                            CupertinoIcon(
+                                imageVector = activeIcon,
+                                tint = CupertinoTheme.colorScheme.accent,
+                                contentDescription = "当前节点",
+                                modifier = Modifier.size(12.dp),
+                            )
+                        }
+                    }
+                    CupertinoText(title, maxLines = 1)
+                }
+                Box(modifier = Modifier.height(16.dp)) {
+                    CupertinoText(
+                        caption,
+                        maxLines = 1,
+                        style = CupertinoTheme.typography.body.copy(
+                            fontSize = CupertinoTheme.typography.body.fontSize * 2f / 3f,
+                        ),
+                        color = CupertinoTheme.colorScheme.secondaryLabel,
+                    )
+                }
             }
         },
         trailingIcon = {
             Box(
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(32.dp)
                     .clickable(onClick = onEdit),
                 contentAlignment = Alignment.CenterEnd,
             ) {
