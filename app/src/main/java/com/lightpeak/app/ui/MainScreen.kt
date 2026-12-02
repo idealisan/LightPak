@@ -1,6 +1,5 @@
 package com.lightpeak.app.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -10,7 +9,6 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.size
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -47,15 +45,16 @@ import io.github.robinpcrd.cupertino.CupertinoTopAppBarDefaults
 import io.github.robinpcrd.cupertino.ExperimentalCupertinoApi
 import io.github.robinpcrd.cupertino.MenuAction
 import io.github.robinpcrd.cupertino.MenuPickerAction
+import io.github.robinpcrd.cupertino.MenuSection
 import io.github.robinpcrd.cupertino.cancel
 import io.github.robinpcrd.cupertino.destructive
 import io.github.robinpcrd.cupertino.icons.CupertinoIcons
 import io.github.robinpcrd.cupertino.icons.filled.Bell
-import io.github.robinpcrd.cupertino.icons.outlined.Checkmark
 import io.github.robinpcrd.cupertino.icons.filled.House
 import io.github.robinpcrd.cupertino.icons.filled.PersonCropSquare
 import io.github.robinpcrd.cupertino.icons.outlined.ChevronBackward
 import io.github.robinpcrd.cupertino.icons.outlined.Ellipsis
+import io.github.robinpcrd.cupertino.icons.outlined.ListBullet
 import io.github.robinpcrd.cupertino.icons.outlined.Plus
 import io.github.robinpcrd.cupertino.icons.outlined.WrenchAndScrewdriver
 import io.github.robinpcrd.cupertino.theme.CupertinoTheme
@@ -69,88 +68,33 @@ data class MenuActionSpec(
     val onClick: () -> Unit,
 )
 
-/** A text button rendered directly in the top app bar (e.g. select-all / done). */
-data class TopBarActionSpec(
-    val label: String,
-    val destructive: Boolean = false,
-    val onClick: () -> Unit,
-)
-
 @OptIn(ExperimentalCupertinoApi::class)
 @Composable
 fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
-    val titles = listOf("全局", "服务器", "订阅", "策略")
+    val titles = listOf("全局", "服务器", "订阅", "策略", "日志")
     val icons = listOf(
         CupertinoIcons.Filled.House,
         CupertinoIcons.Filled.PersonCropSquare,
         CupertinoIcons.Filled.Bell,
         CupertinoIcons.Outlined.WrenchAndScrewdriver,
+        CupertinoIcons.Outlined.ListBullet,
     )
     var route by remember { mutableStateOf(NavRoute()) }
-    var choice by remember { mutableStateOf<ChoiceSpec?>(null) }
-    val title = when (route.kind) {
-        "" -> titles[vm.selectedTab.value]
-        "logs" -> "日志"
-        "domain" -> "域名策略"
-        "dns" -> "DNS 预设"
-        "server-edit" -> "编辑服务器"
-        "subscription-edit" -> "编辑订阅"
-        "policy-edit" -> "编辑规则"
-        "choice" -> choice?.title ?: "选择"
-        else -> titles[vm.selectedTab.value]
-    }
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
     var menuActions by remember { mutableStateOf<List<MenuActionSpec>>(emptyList()) }
     var menuExpanded by remember { mutableStateOf(false) }
     var editSaveAction by remember { mutableStateOf<(() -> Unit)?>(null) }
-    var topBarActions by remember { mutableStateOf<List<TopBarActionSpec>>(emptyList()) }
     var pendingDestructive by remember { mutableStateOf<MenuActionSpec?>(null) }
-    // Drafts live in MainScreen so they survive the edit page leaving the
-    // composition when a choice page is pushed on top.
-    var serverDraft by remember { mutableStateOf<com.lightpeak.app.data.ServerConfig?>(null) }
-    var policyDraft by remember { mutableStateOf<com.lightpeak.app.data.PolicyConfig?>(null) }
-    var choiceReturnRoute by remember { mutableStateOf(NavRoute()) }
-    // The compact back button shows where we are returning to, not the current tab.
-    val backTitle = if (route.kind == "choice") {
-        when (choiceReturnRoute.kind) {
-            "server-edit" -> "编辑服务器"
-            "policy-edit" -> "编辑规则"
-            else -> titles[vm.selectedTab.value]
-        }
-    } else {
-        titles[vm.selectedTab.value]
-    }
-    val back: () -> Unit = {
-        route = NavRoute()
-        menuActions = emptyList()
-        menuExpanded = false
-        editSaveAction = null
-        topBarActions = emptyList()
-        pendingDestructive = null
-        choice = null
-        serverDraft = null
-        policyDraft = null
-    }
-    // A choice page is a push on top of an edit page: go back to that edit page and
-    // keep its draft, instead of unwinding all the way to the tab root.
-    val navigateBack: () -> Unit = {
-        if (route.kind == "choice") {
-            route = choiceReturnRoute
-            choice = null
-        } else {
-            back()
-        }
-    }
-    // Each route owns its own menu/top-bar state; never let a previous screen's UI leak through.
-    LaunchedEffect(route) {
-        topBarActions = emptyList()
-        menuExpanded = false
-        pendingDestructive = null
-    }
-    // Hardware/system back must navigate back from a sub-page instead of exiting the app.
-    BackHandler(enabled = pendingDestructive == null && route.kind.isNotEmpty()) {
-        navigateBack()
+    val back: () -> Unit = { route = NavRoute() }
+    val title = when (route.kind) {
+        "" -> titles[vm.selectedTab.value]
+        "domain" -> "域名策略"
+        "dns" -> "DNS 预设"
+        "server-edit" -> "编辑服务器"
+        "subscription-edit" -> "编辑订阅"
+        "policy-edit" -> "编辑规则"
+        else -> titles[vm.selectedTab.value]
     }
 
     val glassColor = CupertinoTheme.colorScheme.tertiarySystemBackground.copy(alpha = 0.72f)
@@ -160,68 +104,14 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
         modifier = Modifier.hazeSource(hazeState),
         containerColor = CupertinoTheme.colorScheme.secondarySystemBackground,
         appBarsBlurAlpha = 0.3f,
-        // The library's LocalNavigationTitleVisible gets stuck when a LazyColumn recycles
-        // the large-title item after a long scroll. Large titles are now plain section
-        // items and the compact bar title is driven by listState.isTopBarTransparent below.
-        hasNavigationTitle = false,
+        hasNavigationTitle = true,
         topBar = {
-            @Composable
-            fun MoreMenu(modifier: Modifier = Modifier) {
-                Box(modifier = modifier) {
-                    CupertinoIconButton(onClick = { menuExpanded = true }) {
-                        CupertinoIcon(
-                            imageVector = CupertinoIcons.Outlined.Ellipsis,
-                            contentDescription = "更多操作",
-                        )
-                    }
-                    CupertinoDropdownMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false },
-                    ) {
-                        menuActions.forEach { spec ->
-                            if (spec.selected != null) {
-                                MenuPickerAction(
-                                    isSelected = spec.selected!!,
-                                    onClick = {
-                                        spec.onClick()
-                                        menuExpanded = false
-                                    },
-                                    selectionIcon = {
-                                        CupertinoIcon(
-                                            imageVector = CupertinoIcons.Outlined.Checkmark,
-                                            tint = CupertinoTheme.colorScheme.accent,
-                                        contentDescription = null,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    },
-                                    title = { CupertinoText(spec.label) },
-                                )
-                            } else {
-                                MenuAction(
-                                    onClick = {
-                                        if (spec.destructive) pendingDestructive = spec
-                                        else spec.onClick()
-                                        menuExpanded = false
-                                    },
-                                    contentColor = if (spec.destructive) Color(0xFFFF3B30) else Color.Unspecified,
-                                    title = { CupertinoText(spec.label) },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
             CupertinoTopAppBar(
-                // Plain top bar title (no large title): always visible.
                 title = { CupertinoText(title) },
                 navigationIcon = {
                     if (route.kind.isNotEmpty()) {
-                        CupertinoNavigateBackButton(
-                            onClick = navigateBack,
-                            modifier = Modifier.padding(start = 8.dp),
-                        ) {
-                            CupertinoText(backTitle)
+                        CupertinoNavigateBackButton(onClick = back) {
+                            CupertinoText(titles[vm.selectedTab.value])
                         }
                     }
                 },
@@ -230,25 +120,7 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
                 divider = {},
                 colors = CupertinoTopAppBarDefaults.topAppBarColors(containerColor = glassColor),
                 actions = {
-                    if (topBarActions.isNotEmpty() && route.kind.isEmpty()) {
-                        Row {
-                            topBarActions.forEach { spec ->
-                                CupertinoButton(
-                                    onClick = {
-                                        if (spec.destructive) {
-                                            pendingDestructive = MenuActionSpec(
-                                                label = spec.label,
-                                                destructive = true,
-                                            ) { spec.onClick() }
-                                        } else {
-                                            spec.onClick()
-                                        }
-                                    },
-                                    colors = CupertinoButtonDefaults.plainButtonColors(),
-                                ) { CupertinoText(spec.label) }
-                            }
-                        }
-                    } else if (route.kind in listOf("server-edit", "subscription-edit", "policy-edit") &&
+                    if (route.kind in listOf("server-edit", "subscription-edit", "policy-edit") &&
                         editSaveAction != null
                     ) {
                         CupertinoButton(
@@ -256,24 +128,66 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
                             colors = CupertinoButtonDefaults.plainButtonColors(),
                         ) { CupertinoText("保存") }
                     } else if (route.kind.isEmpty()) {
-                        Row {
-                            when (vm.selectedTab.value) {
-                                1 -> CupertinoIconButton(onClick = { route = NavRoute("server-edit", id = newId()) }) {
-                                    CupertinoIcon(CupertinoIcons.Outlined.Plus, contentDescription = "新增服务器")
+                        Box {
+                            Row {
+                                if (vm.selectedTab.value in 1..4 && menuActions.isNotEmpty()) {
+                                    CupertinoIconButton(onClick = { menuExpanded = true }) {
+                                        CupertinoIcon(
+                                            imageVector = CupertinoIcons.Outlined.Ellipsis,
+                                            contentDescription = "更多操作",
+                                        )
+                                    }
                                 }
-                                2 -> CupertinoIconButton(onClick = { route = NavRoute("subscription-edit", id = newId()) }) {
-                                    CupertinoIcon(CupertinoIcons.Outlined.Plus, contentDescription = "新增订阅")
+                                when (vm.selectedTab.value) {
+                                    1 -> CupertinoIconButton(onClick = { route = NavRoute("server-edit", id = newId()) }) {
+                                        CupertinoIcon(CupertinoIcons.Outlined.Plus, contentDescription = "新增服务器")
+                                    }
+                                    2 -> CupertinoIconButton(onClick = { route = NavRoute("subscription-edit", id = newId()) }) {
+                                        CupertinoIcon(CupertinoIcons.Outlined.Plus, contentDescription = "新增订阅")
+                                    }
+                                    3 -> CupertinoIconButton(onClick = { route = NavRoute("policy-edit", index = -1) }) {
+                                        CupertinoIcon(CupertinoIcons.Outlined.Plus, contentDescription = "新增规则")
+                                    }
                                 }
-                                3 -> CupertinoIconButton(onClick = { route = NavRoute("policy-edit", index = -1) }) {
-                                    CupertinoIcon(CupertinoIcons.Outlined.Plus, contentDescription = "新增规则")
+                            }
+                            CupertinoDropdownMenu(
+                                expanded = menuExpanded,
+                                onDismissRequest = { menuExpanded = false },
+                            ) {
+                                MenuSection(title = { CupertinoText("操作") }) {
+                                    menuActions.filter { !it.destructive }.forEach { spec ->
+                                        val click = {
+                                            spec.onClick()
+                                            menuExpanded = false
+                                        }
+                                        if (spec.selected != null) {
+                                            MenuPickerAction(
+                                                isSelected = spec.selected!!,
+                                                onClick = click,
+                                                title = { CupertinoText(spec.label) },
+                                            )
+                                        } else {
+                                            MenuAction(onClick = click, title = { CupertinoText(spec.label) })
+                                        }
+                                    }
+                                }
+                                val destructive = menuActions.filter { it.destructive }
+                                if (destructive.isNotEmpty()) {
+                                    MenuSection(title = { CupertinoText("危险操作") }) {
+                                        destructive.forEach { spec ->
+                                            MenuAction(
+                                                onClick = {
+                                                    pendingDestructive = spec
+                                                    menuExpanded = false
+                                                },
+                                                contentColor = Color(0xFFFF3B30),
+                                                title = { CupertinoText(spec.label) },
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
-                    }
-                    // The overflow menu always lives at the trailing edge of the bar,
-                    // on every screen, so it never jumps between left and right.
-                    if (menuActions.isNotEmpty()) {
-                        MoreMenu()
                     }
                 },
             )
@@ -293,11 +207,8 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
                             vm.selectedTab.value = index
                             route = NavRoute()
                             menuActions = emptyList()
-                            menuExpanded = false
                             coroutineScope.launch { listState.scrollToItem(0) }
                             editSaveAction = null
-                            topBarActions = emptyList()
-                            pendingDestructive = null
                         },
                         icon = {
                             CupertinoIcon(
@@ -317,7 +228,7 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
                 CupertinoAlertDialog(
                     onDismissRequest = { pendingDestructive = null },
                     title = { CupertinoText("确认操作") },
-                    message = { CupertinoText("${spec.label}\n此操作不可撤销") },
+                    message = { CupertinoText(spec.label) },
                 ) {
                     destructive(onClick = {
                         spec.onClick()
@@ -341,33 +252,15 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
                 when (current.kind) {
                     "" -> when (vm.selectedTab.value) {
                         0 -> GlobalScreen(vm, onToggleVpn, "", listState, bottomPadding) { route = NavRoute(it) }
-                        1 -> ServerScreen(vm, listState, bottomPadding, { nav -> route = nav }, { menuActions = it }) { topBarActions = it }
-                        2 -> SubscriptionScreen(vm, listState, bottomPadding, { nav -> route = nav }, { menuActions = it }) { topBarActions = it }
-                        3 -> PolicyScreen(vm, listState, bottomPadding, { nav -> route = nav }, { menuActions = it }) { topBarActions = it }
+                        1 -> ServerScreen(vm, listState, bottomPadding, { nav -> route = nav }) { menuActions = it }
+                        2 -> SubscriptionScreen(vm, listState, bottomPadding, { nav -> route = nav }) { menuActions = it }
+                        3 -> PolicyScreen(vm, listState, bottomPadding, { nav -> route = nav }) { menuActions = it }
+                        4 -> LogScreen(vm, listState, bottomPadding) { menuActions = it }
                     }
-                    "logs" -> LogScreen(vm, listState, bottomPadding) { menuActions = it }
                     "domain", "dns" -> GlobalScreen(vm, onToggleVpn, current.kind, listState, bottomPadding) { route = NavRoute(it) }
-                    "server-edit" -> ServerEditScreen(
-                        vm, current.id ?: "", serverDraft, { serverDraft = it }, bottomPadding, back,
-                        { editSaveAction = it },
-                        { spec -> choice = spec; choiceReturnRoute = current; route = NavRoute("choice") },
-                    )
+                    "server-edit" -> ServerEditScreen(vm, current.id ?: "", bottomPadding, back) { editSaveAction = it }
                     "subscription-edit" -> SubscriptionEditScreen(vm, current.id ?: "", bottomPadding, back) { editSaveAction = it }
-                    "policy-edit" -> PolicyEditScreen(
-                        vm, current.index, policyDraft, { policyDraft = it }, bottomPadding, back,
-                        { editSaveAction = it },
-                        { spec -> choice = spec; choiceReturnRoute = current; route = NavRoute("choice") },
-                    )
-                    "choice" -> choice?.let { spec ->
-                        ChoicePage(
-                            spec, bottomPadding,
-                            onSelected = { value ->
-                                spec.onSelect(value)
-                                route = choiceReturnRoute
-                                choice = null
-                            },
-                        )
-                    }
+                    "policy-edit" -> PolicyEditScreen(vm, current.index, bottomPadding, back) { editSaveAction = it }
                     else -> GlobalScreen(vm, onToggleVpn, "", listState, bottomPadding) { route = NavRoute(it) }
                 }
             }

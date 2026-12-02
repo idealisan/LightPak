@@ -8,84 +8,40 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import com.lightpeak.app.data.newId
 import com.lightpeak.app.vm.MainViewModel
+import io.github.robinpcrd.cupertino.CupertinoNavigationTitle
 import io.github.robinpcrd.cupertino.CupertinoText
 import io.github.robinpcrd.cupertino.ExperimentalCupertinoApi
 import io.github.robinpcrd.cupertino.section.link
 import io.github.robinpcrd.cupertino.section.section
 import io.github.robinpcrd.cupertino.section.sectionTitle
-import io.github.robinpcrd.cupertino.theme.CupertinoTheme
 
 @OptIn(ExperimentalCupertinoApi::class)
 @Composable
-fun SubscriptionScreen(
-    vm: MainViewModel,
-    listState: androidx.compose.foundation.lazy.LazyListState,
-    bottomPadding: Dp,
-    onNavigate: (NavRoute) -> Unit,
-    onRegisterActions: (List<MenuActionSpec>) -> Unit,
-    onRegisterTopBarActions: (List<TopBarActionSpec>) -> Unit,
-) {
+fun SubscriptionScreen(vm: MainViewModel, listState: androidx.compose.foundation.lazy.LazyListState, bottomPadding: Dp, onNavigate: (NavRoute) -> Unit, onRegisterActions: (List<MenuActionSpec>) -> Unit) {
     val config by vm.config.collectAsState()
     val subscriptions = config.subscriptions
     val clipboard = LocalClipboardManager.current
-    var selectionMode by remember { mutableStateOf(false) }
-    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
-    LaunchedEffect(subscriptions, selectionMode, selectedIds) {
+    LaunchedEffect(subscriptions) {
         onRegisterActions(
-            buildList {
-                if (selectionMode) {
-                    add(MenuActionSpec(if (selectedIds.size == subscriptions.size) "取消全选" else "全选") {
-                        selectedIds = if (selectedIds.size == subscriptions.size) {
-                            emptySet()
-                        } else {
-                            subscriptions.map { it.id }.toSet()
-                        }
-                    })
-                    add(MenuActionSpec("更新选中订阅（${selectedIds.size}）") {
-                        selectedIds.forEach { vm.updateSubscription(it) }
-                    })
-                    add(MenuActionSpec("删除选中订阅（${selectedIds.size}）", destructive = true) {
-                        vm.removeSubscriptions(selectedIds)
-                        selectionMode = false
-                        selectedIds = emptySet()
-                    })
-                } else {
-                    add(MenuActionSpec("进入多选模式") {
-                        selectionMode = true
-                        selectedIds = emptySet()
-                    })
-                    add(MenuActionSpec("更新全部订阅") { vm.refreshAllSubscriptions() })
-                    add(MenuActionSpec("粘贴订阅链接（导入节点）") {
-                        clipboard.getText()?.text?.let { text ->
-                            if (text.isNotBlank()) vm.importText(text)
-                        }
-                    })
-                    add(MenuActionSpec("粘贴订阅地址（新建订阅）") {
-                        clipboard.getText()?.text?.let { text ->
-                            if (text.isNotBlank()) vm.addSubscription("新订阅", text.trim())
-                        }
-                    })
-                }
-            },
-        )
-        onRegisterTopBarActions(
-            if (selectionMode) {
-                listOf(
-                    TopBarActionSpec("完成") {
-                        selectionMode = false
-                        selectedIds = emptySet()
-                    },
-                )
-            } else {
-                emptyList()
-            },
+            listOf(
+                MenuActionSpec("新增订阅") { onNavigate(NavRoute("subscription-edit", id = newId())) },
+                MenuActionSpec("刷新全部订阅") { vm.refreshAllSubscriptions() },
+                MenuActionSpec("粘贴订阅内容") {
+                    clipboard.getText()?.text?.let { text ->
+                        if (text.isNotBlank()) vm.importText(text)
+                    }
+                },
+                MenuActionSpec("粘贴订阅地址") {
+                    clipboard.getText()?.text?.let { text ->
+                        if (text.isNotBlank()) vm.addSubscription("新订阅", text.trim())
+                    }
+                },
+            ),
         )
     }
 
@@ -95,42 +51,24 @@ fun SubscriptionScreen(
         contentPadding = PaddingValues(bottom = bottomPadding),
         overscrollEffect = rememberCupertinoOverscrollEffect(),
     ) {
+        item { CupertinoNavigationTitle { CupertinoText("订阅") } }
         section(title = { CupertinoText("订阅源".sectionTitle()) }) {
             if (subscriptions.isEmpty()) {
-                listEmptyStateHint("还没有订阅")
+                labeledRow("列表", "还没有订阅")
             } else {
                 subscriptions.forEach { sub ->
-                    val captionText = if (sub.lastError.isNotBlank()) {
-                        "错误：${sanitizeImportedError(sub.lastError)}"
-                    } else {
-                        "${sub.serverCount} 个节点 · ${redactSubscriptionUrl(sub.url)}"
-                    }
-                    if (selectionMode) {
-                        selectableRow(
-                            title = sub.name,
-                            caption = captionText,
-                            checked = sub.id in selectedIds,
-                        ) { checked ->
-                            selectedIds = if (checked) selectedIds + sub.id else selectedIds - sub.id
-                        }
-                    } else {
-                        link(
-                            onClick = { onNavigate(NavRoute("subscription-edit", id = sub.id)) },
-                            title = {
-                                androidx.compose.foundation.layout.Column {
-                                    CupertinoText(sub.name, maxLines = 1)
-                                    CupertinoText(
-                                        captionText,
-                                        maxLines = 1,
-                                        style = CupertinoTheme.typography.body.copy(
-                                            fontSize = CupertinoTheme.typography.body.fontSize * 2f / 3f,
-                                        ),
-                                        color = CupertinoTheme.colorScheme.secondaryLabel,
-                                    )
-                                }
-                            },
-                        )
-                    }
+                    link(
+                        onClick = { onNavigate(NavRoute("subscription-edit", id = sub.id)) },
+                        title = { CupertinoText(sub.name) },
+                        caption = {
+                            CupertinoText(
+                                if (sub.lastError.isNotBlank()) "错误：${sanitizeImportedError(sub.lastError)}"
+                                else "${sub.serverCount} 个节点 · ${redactSubscriptionUrl(sub.url)}",
+                            )
+                        },
+                    )
+                    actionRow("刷新「${sub.name}」") { vm.updateSubscription(sub.id) }
+                    actionRow("删除「${sub.name}」") { vm.removeSubscription(sub.id) }
                 }
             }
         }

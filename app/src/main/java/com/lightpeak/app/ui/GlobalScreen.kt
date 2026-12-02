@@ -7,7 +7,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.size
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
@@ -17,7 +16,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.KeyboardType
@@ -26,10 +24,11 @@ import androidx.core.content.ContextCompat
 import com.lightpeak.app.vm.MainViewModel
 import com.lightpeak.app.vpn.VpnState
 import io.github.robinpcrd.cupertino.CupertinoIcon
-import io.github.robinpcrd.cupertino.CupertinoBorderedTextField
+import io.github.robinpcrd.cupertino.CupertinoTextField
 import io.github.robinpcrd.cupertino.cancel
 import io.github.robinpcrd.cupertino.default
 import io.github.robinpcrd.cupertino.CupertinoAlertDialog
+import io.github.robinpcrd.cupertino.CupertinoNavigationTitle
 import io.github.robinpcrd.cupertino.CupertinoText
 import io.github.robinpcrd.cupertino.ExperimentalCupertinoApi
 import io.github.robinpcrd.cupertino.icons.CupertinoIcons
@@ -74,6 +73,7 @@ fun GlobalScreen(
         }
     }
     LazyColumn(modifier = Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = bottomPadding), overscrollEffect = rememberCupertinoOverscrollEffect()) {
+        item { CupertinoNavigationTitle { CupertinoText("全局") } }
         section(title = { CupertinoText("连接".sectionTitle()) }) {
             labeledRow(
                 "状态",
@@ -108,9 +108,6 @@ fun GlobalScreen(
                 enabled = vm.vpnConnected.value || proxyConnected || global.proxyEnabled,
                 title = { CupertinoText("状态栏速度通知") },
             )
-            if (!vm.vpnConnected.value && !proxyConnected && !global.proxyEnabled) {
-                hintRow("需先开启 VPN 或端口代理，才能显示状态栏速度通知")
-            }
         }
 
         if (!configError.isNullOrBlank()) {
@@ -175,13 +172,6 @@ fun GlobalScreen(
                 caption = { CupertinoText(global.listenPort) },
             )
         }
-
-        section(title = { CupertinoText("日志".sectionTitle()) }) {
-            link(
-                onClick = { onNavigate("logs") },
-                title = { CupertinoText("查看日志") },
-            )
-        }
     }
 
     if (showLanAlert) {
@@ -204,7 +194,7 @@ fun GlobalScreen(
             onDismissRequest = { showPortDialog = false },
             title = { CupertinoText("代理端口") },
             message = {
-                CupertinoBorderedTextField(
+                CupertinoTextField(
                     value = portDraft,
                     onValueChange = { portDraft = it },
                     singleLine = true,
@@ -251,16 +241,13 @@ private fun ChoicePage(which: String, vm: MainViewModel, bottomPadding: Dp, onNa
                         } else {
                             vm.updateGlobal { cfg -> cfg.copy(dnsPreset = value) }
                         }
-                        onNavigate("")
                     },
                     title = { CupertinoText(label) },
                     trailingIcon = {
                         if (current == value) {
                             CupertinoIcon(
                                 imageVector = CupertinoIcons.Outlined.Checkmark,
-                                tint = CupertinoTheme.colorScheme.accent,
                                 contentDescription = "已选中",
-                                modifier = Modifier.size(20.dp),
                             )
                         }
                     },
