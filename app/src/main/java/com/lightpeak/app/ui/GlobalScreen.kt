@@ -72,8 +72,8 @@ fun GlobalScreen(
                     else -> "未连接"
                 },
             )
-            labeledRow("上传", formatBytes(vm.upBytes.value))
-            labeledRow("下载", formatBytes(vm.downBytes.value))
+            labeledRow("上传", formatSpeed(vm.upSpeed.value))
+            labeledRow("下载", formatSpeed(vm.downSpeed.value))
             switch(
                 checked = vm.vpnConnected.value,
                 onCheckedChange = { onToggleVpn() },
@@ -167,8 +167,8 @@ fun GlobalScreen(
                 onClick = { onNavigate("logs") },
                 title = { CupertinoText("查看日志") },
             )
-            labeledRow("上传速度", formatBytes(vm.upBytes.value))
-            labeledRow("下载速度", formatBytes(vm.downBytes.value))
+            labeledRow("累计上传", formatBytes(vm.upBytes.value))
+            labeledRow("累计下载", formatBytes(vm.downBytes.value))
         }
     }
 
@@ -221,4 +221,16 @@ private fun formatBytes(value: Long): String {
         unit++
     }
     return "%.1f %s".format(amount, units[unit])
+}
+
+private fun formatSpeed(bytesPerSecond: Long): String {
+    if (bytesPerSecond <= 0) return "0 B/s"
+    val units = listOf("B/s", "KB/s", "MB/s", "GB/s")
+    var amount = bytesPerSecond.toDouble()
+    var unit = 0
+    while (amount >= 1024 && unit < units.lastIndex) {
+        amount /= 1024
+        unit++
+    }
+    return if (unit == 0) "${amount.toLong()} B/s" else "%.1f %s".format(amount, units[unit])
 }

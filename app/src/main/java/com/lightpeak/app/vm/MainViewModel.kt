@@ -57,8 +57,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     val selectedTab = mutableStateOf(0)
     val vpnConnected = mutableStateOf(false)
+    // upBytes/downBytes are cumulative counters; upSpeed/downSpeed are the
+    // derived bytes-per-second values shown in the connection section.
     val upBytes = mutableStateOf(0L)
     val downBytes = mutableStateOf(0L)
+    val upSpeed = mutableStateOf(0L)
+    val downSpeed = mutableStateOf(0L)
+    private val upWindow = SpeedWindow()
+    private val downWindow = SpeedWindow()
     val logs = mutableStateListOf<String>()
     val configError = mutableStateOf<String?>(null)
 
@@ -80,8 +86,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             while (isActive) {
                 if (VpnState.connected.value) {
-                    VpnState.uplink.value = XrayController.uplink()
-                    VpnState.downlink.value = XrayController.downlink()
+                    val up = XrayController.uplink()
+                    val down = XrayController.downlink()
+                    VpnState.uplink.value = up
+                    VpnState.downlink.value = down
+                    upSpeed.value = upWindow.add(up)
+                    downSpeed.value = downWindow.add(down)
+                } else {
+                    upWindow.reset()
+                    downWindow.reset()
+                    upSpeed.value = 0
+                    downSpeed.value = 0
                 }
                 delay(1000)
             }
@@ -285,6 +300,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         bytesPerSecond < 1024 -> "${bytesPerSecond.toInt()} B/s"
         bytesPerSecond < 1024 * 1024 -> "%.1f KB/s".format(bytesPerSecond / 1024)
         else -> "%.1f MB/s".format(bytesPerSecond / 1024 / 1024)
+    }
+
+    /** 3-second integer-average speed window, mirroring the VPN notification. */
+    private class SpeedWindow(private val size: Int = 3) {
+        private val samples = mutableListOf<Long>()
+        private var last: Long? = null
+
+        fun add(total: Long): Long {
+            val previous = last
+            last = total
+            if (previous == null) return 0
+            samples.add((total - previous).coerceAtLeast(0))
+            if (samples.size > size) samples.removeAt(0)
+            return samples.sum() / samples.size
+        }
+
+        fun reset() {
+            samples.clear()
+            last = null
+        }
     }
 
     fun shareServer(server: ServerConfig): String = try {
