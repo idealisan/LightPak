@@ -83,19 +83,17 @@ jobs:
         run: |
           set -e
           VERSION=$(grep -o 'versionName = "[^"]*"' app/build.gradle.kts | head -1 | cut -d'"' -f2)
-          ./gradlew :app:assembleDebug --console=plain
+          mkdir -p TMP/debug-artifacts
+          ./gradlew :app:assembleDebug -Plightpeak.abi=arm64-v8a --console=plain
           cp app/build/outputs/apk/debug/app-debug.apk \
-             "app/build/outputs/apk/debug/LightPeak-${VERSION}-arm64-v8a-debug.apk"
-          # Gradle treats the second assemble as UP-TO-DATE (the ABI property
-          # is not a task input), so remove the APK to force packageDebug to
-          # re-run against the x86_64 AAR.
+             "TMP/debug-artifacts/LightPeak-${VERSION}-arm64-v8a-debug.apk"
           rm -f app/build/outputs/apk/debug/app-debug.apk
-          env 'ORG_GRADLE_PROJECT_lightpeak.abi=x86_64' ./gradlew :app:assembleDebug --console=plain
+          ./gradlew :app:assembleDebug -Plightpeak.abi=x86_64 --console=plain
           cp app/build/outputs/apk/debug/app-debug.apk \
-             "app/build/outputs/apk/debug/LightPeak-${VERSION}-x86_64-debug.apk"
+             "TMP/debug-artifacts/LightPeak-${VERSION}-x86_64-debug.apk"
           cmp -s \
-            "app/build/outputs/apk/debug/LightPeak-${VERSION}-arm64-v8a-debug.apk" \
-            "app/build/outputs/apk/debug/LightPeak-${VERSION}-x86_64-debug.apk" \
+            "TMP/debug-artifacts/LightPeak-${VERSION}-arm64-v8a-debug.apk" \
+            "TMP/debug-artifacts/LightPeak-${VERSION}-x86_64-debug.apk" \
             && { echo "::error::debug 两个架构的 APK 完全相同"; exit 1; } || true
 
       - name: Build signed release APKs (arm64-v8a + x86_64)
@@ -108,34 +106,33 @@ jobs:
         run: |
           set -e
           VERSION=$(grep -o 'versionName = "[^"]*"' app/build.gradle.kts | head -1 | cut -d'"' -f2)
-          ./gradlew :app:assembleRelease --console=plain
+          mkdir -p TMP/release-artifacts
+          # Pass the ABI explicitly with -P so Gradle reconfigures between the
+          # two builds; the env-var form + UP-TO-DATE previously packaged arm64
+          # twice and we shipped it under both names.
+          ./gradlew :app:assembleRelease -Plightpeak.abi=arm64-v8a --console=plain
           cp app/build/outputs/apk/release/app-release.apk \
-             "app/build/outputs/apk/release/LightPeak-${VERSION}-arm64-v8a.apk"
-          # Force re-packaging for the second ABI: the ABI property is not a
-          # Gradle task input, so packageRelease would otherwise be UP-TO-DATE
-          # and we would copy the arm64 APK under the x86_64 name.
+             "TMP/release-artifacts/LightPeak-${VERSION}-arm64-v8a.apk"
           rm -f app/build/outputs/apk/release/app-release.apk
-          env 'ORG_GRADLE_PROJECT_lightpeak.abi=x86_64' ./gradlew :app:assembleRelease --console=plain
+          ./gradlew :app:assembleRelease -Plightpeak.abi=x86_64 --console=plain
           cp app/build/outputs/apk/release/app-release.apk \
-             "app/build/outputs/apk/release/LightPeak-${VERSION}-x86_64.apk"
-          echo "release 输出目录:"
-          ls -la app/build/outputs/apk/release/
+             "TMP/release-artifacts/LightPeak-${VERSION}-x86_64.apk"
+          echo "release 产物:"
+          ls -la TMP/release-artifacts/
 
       # 上传/发布前校验签名，apksigner verify 失败会直接终结该 step。
       - name: Verify release APK signatures
         if: env.LP_KEYSTORE_BASE64 != ''
         run: |
           set -e
-          echo "verify 看到的 release 输出目录:"
-          ls -la app/build/outputs/apk/release/ || true
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}"
           APKSIGNER=$(find "$SDK_ROOT/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -1)
           if [ -z "$APKSIGNER" ]; then
             echo "::error::找不到 apksigner，无法校验签名"
             exit 1
           fi
-          for APK in app/build/outputs/apk/release/LightPeak-*-arm64-v8a.apk \
-                     app/build/outputs/apk/release/LightPeak-*-x86_64.apk; do
+          for APK in TMP/release-artifacts/LightPeak-*-arm64-v8a.apk \
+                     TMP/release-artifacts/LightPeak-*-x86_64.apk; do
             if [ ! -f "$APK" ]; then
               echo "::error::找不到 $APK"
               exit 1
@@ -148,8 +145,8 @@ jobs:
         if: env.LP_KEYSTORE_BASE64 != ''
         run: |
           set -e
-          ARM_APK=$(ls app/build/outputs/apk/release/LightPeak-*-arm64-v8a.apk)
-          X86_APK=$(ls app/build/outputs/apk/release/LightPeak-*-x86_64.apk)
+          ARM_APK=$(ls TMP/release-artifacts/LightPeak-*-arm64-v8a.apk)
+          X86_APK=$(ls TMP/release-artifacts/LightPeak-*-x86_64.apk)
           echo "检查 $ARM_APK"
           unzip -l "$ARM_APK" | grep -q 'lib/arm64-v8a/' \
             || { echo "::error::arm64 产物缺少 lib/arm64-v8a/"; exit 1; }
@@ -172,8 +169,8 @@ jobs:
         with:
           name: lightpak-debug
           path: |
-            app/build/outputs/apk/debug/LightPeak-*-arm64-v8a-debug.apk
-            app/build/outputs/apk/debug/LightPeak-*-x86_64-debug.apk
+            TMP/debug-artifacts/LightPeak-*-arm64-v8a-debug.apk
+            TMP/debug-artifacts/LightPeak-*-x86_64-debug.apk
           if-no-files-found: error
 
       - name: Upload signed release APK artifacts
@@ -182,8 +179,8 @@ jobs:
         with:
           name: lightpak-release-signed
           path: |
-            app/build/outputs/apk/release/LightPeak-*-arm64-v8a.apk
-            app/build/outputs/apk/release/LightPeak-*-x86_64.apk
+            TMP/release-artifacts/LightPeak-*-arm64-v8a.apk
+            TMP/release-artifacts/LightPeak-*-x86_64.apk
           if-no-files-found: error
 
   # 只有 tag 且已产出签名 APK 时才发布；build job 不再创建 Release。
@@ -198,11 +195,11 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: lightpak-release-signed
-          path: TMP/release
+          path: TMP/release-artifacts
 
       - name: Publish Release with signed APKs
         uses: softprops/action-gh-release@v2
         with:
-          files: TMP/release/LightPeak-*.apk
+          files: TMP/release-artifacts/LightPeak-*.apk
           generate_release_notes: true
           fail_on_unmatched_files: true
