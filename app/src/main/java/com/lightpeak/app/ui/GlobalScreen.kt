@@ -254,7 +254,8 @@ private fun ChoicePage(which: String, vm: MainViewModel, bottomPadding: Dp, onNa
                         if (current == value) {
                             CupertinoIcon(
                                 imageVector = CupertinoIcons.Filled.CheckmarkCircle,
-                                contentDescription = "已选中",
+                                tint = CupertinoTheme.colorScheme.accent,
+                                        contentDescription = "已选中",
                             )
                         }
                     },

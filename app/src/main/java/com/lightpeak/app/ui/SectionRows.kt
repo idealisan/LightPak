@@ -153,6 +153,7 @@ fun LazySectionScope.setActiveOrEditRow(
                         if (active && activeIcon != null) {
                             CupertinoIcon(
                                 imageVector = activeIcon,
+                                tint = CupertinoTheme.colorScheme.accent,
                                 contentDescription = "当前节点",
                                 modifier = Modifier.size(13.dp),
                             )
@@ -170,7 +171,12 @@ fun LazySectionScope.setActiveOrEditRow(
                     )
                 }
             }
-            Box(modifier = Modifier.clickable(onClick = onEdit)) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clickable(onClick = onEdit),
+                contentAlignment = Alignment.Center,
+            ) {
                 CupertinoSectionDefaults.LabelChevron()
             }
         }
@@ -203,6 +209,21 @@ fun LazySectionScope.selectableRow(
     }
 }
 
+/** A small grey hint row, e.g. form guidance under a section title. */
+@OptIn(ExperimentalCupertinoApi::class)
+fun LazySectionScope.hintRow(text: String) {
+    item { padding ->
+        CupertinoText(
+            text = text,
+            modifier = Modifier.padding(padding),
+            style = CupertinoTheme.typography.body.copy(
+                fontSize = CupertinoTheme.typography.body.fontSize * 2f / 3f,
+            ),
+            color = CupertinoTheme.colorScheme.secondaryLabel,
+        )
+    }
+}
+
 /** A plain text row with section padding, for log lines. */
 @OptIn(ExperimentalCupertinoApi::class)
 fun LazySectionScope.plainTextRow(text: String) {
@@ -211,62 +232,43 @@ fun LazySectionScope.plainTextRow(text: String) {
     }
 }
 
-/** A grouped row whose value is chosen from a Cupertino menu, never free text. */
+/** A request to pick one enum value on a dedicated full-screen choice page. */
+data class ChoiceSpec(
+    val title: String,
+    val options: List<Pair<String, String>>,
+    val current: String,
+    val onSelect: (String) -> Unit,
+)
+
+/** A grouped row that opens a dedicated choice page instead of an inline menu. */
 @OptIn(ExperimentalCupertinoApi::class)
 fun LazySectionScope.labeledPicker(
     label: String,
     value: String,
     options: List<Pair<String, String>>,
     onChange: (String) -> Unit,
+    onPick: (ChoiceSpec) -> Unit,
 ) {
     item { padding ->
-        var expanded by remember { mutableStateOf(false) }
         Row(
             modifier = Modifier
                 .padding(padding)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .clickable { onPick(ChoiceSpec(label, options, value, onChange)) },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             CupertinoText(label)
-            Box(
-                modifier = Modifier
-                    .width(FieldValueWidth)
-                    .clickable { expanded = true },
-                contentAlignment = Alignment.CenterEnd,
+            Row(
+                modifier = Modifier.width(FieldValueWidth),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.End,
             ) {
                 CupertinoText(
                     options.firstOrNull { it.second == value }?.first ?: value,
                     color = CupertinoTheme.colorScheme.accent,
                 )
-                CupertinoDropdownMenu(
-                    expanded = expanded,
-                    onDismissRequest = { expanded = false },
-                    modifier = Modifier.border(
-                        width = 1.dp,
-                        color = CupertinoTheme.colorScheme.separator.copy(alpha = 0.25f),
-                        shape = RoundedCornerShape(12.dp),
-                    ),
-                    elevation = 4.dp,
-                ) {
-                    options.forEach { (text, raw) ->
-                        MenuPickerAction(
-                            isSelected = raw == value,
-                            onClick = {
-                                onChange(raw)
-                                expanded = false
-                            },
-                            selectionIcon = {
-                                CupertinoIcon(
-                                    imageVector = CupertinoIcons.Outlined.CheckmarkCircle,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(12.dp),
-                                )
-                            },
-                            title = { CupertinoText(text) },
-                        )
-                    }
-                }
+                CupertinoSectionDefaults.LabelChevron()
             }
         }
     }
@@ -277,4 +279,5 @@ fun LazySectionScope.labeledTextPicker(
     value: String,
     options: List<String>,
     onChange: (String) -> Unit,
-) = labeledPicker(label, value, options.map { it to it }, onChange)
+    onPick: (ChoiceSpec) -> Unit,
+) = labeledPicker(label, value, options.map { it to it }, onChange, onPick)

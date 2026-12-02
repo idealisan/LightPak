@@ -106,6 +106,7 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
     var editSaveAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var topBarActions by remember { mutableStateOf<List<TopBarActionSpec>>(emptyList()) }
     var pendingDestructive by remember { mutableStateOf<MenuActionSpec?>(null) }
+    var choice by remember { mutableStateOf<ChoiceSpec?>(null) }
     val back: () -> Unit = {
         route = NavRoute()
         menuActions = emptyList()
@@ -113,6 +114,7 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
         editSaveAction = null
         topBarActions = emptyList()
         pendingDestructive = null
+        choice = null
     }
     // Each route owns its own menu/top-bar state; never let a previous screen's UI leak through.
     LaunchedEffect(route) {
@@ -121,7 +123,10 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
         pendingDestructive = null
     }
     // Hardware/system back must navigate back from a sub-page instead of exiting the app.
-    BackHandler(enabled = pendingDestructive == null && route.kind.isNotEmpty()) { back() }
+    BackHandler(enabled = choice == null && pendingDestructive == null && route.kind.isNotEmpty()) {
+        back()
+    }
+    BackHandler(enabled = choice != null) { choice = null }
 
     val glassColor = CupertinoTheme.colorScheme.tertiarySystemBackground.copy(alpha = 0.72f)
     val hazeState = rememberHazeState()
@@ -165,7 +170,8 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
                                     selectionIcon = {
                                         CupertinoIcon(
                                             imageVector = CupertinoIcons.Outlined.CheckmarkCircle,
-                                            contentDescription = null,
+                                            tint = CupertinoTheme.colorScheme.accent,
+                                        contentDescription = null,
                                             modifier = Modifier.size(12.dp),
                                         )
                                     },
@@ -321,11 +327,14 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
                     }
                     "logs" -> LogScreen(vm, listState, bottomPadding) { menuActions = it }
                     "domain", "dns" -> GlobalScreen(vm, onToggleVpn, current.kind, listState, bottomPadding) { route = NavRoute(it) }
-                    "server-edit" -> ServerEditScreen(vm, current.id ?: "", bottomPadding, back) { editSaveAction = it }
+                    "server-edit" -> ServerEditScreen(vm, current.id ?: "", bottomPadding, back, { editSaveAction = it }, { choice = it })
                     "subscription-edit" -> SubscriptionEditScreen(vm, current.id ?: "", bottomPadding, back) { editSaveAction = it }
-                    "policy-edit" -> PolicyEditScreen(vm, current.index, bottomPadding, back) { editSaveAction = it }
+                    "policy-edit" -> PolicyEditScreen(vm, current.index, bottomPadding, back, { editSaveAction = it }, { choice = it })
                     else -> GlobalScreen(vm, onToggleVpn, "", listState, bottomPadding) { route = NavRoute(it) }
                 }
+            }
+            choice?.let { spec ->
+                ChoicePage(spec, bottomPadding, onDismiss = { choice = null })
             }
         }
     }

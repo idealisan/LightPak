@@ -98,7 +98,6 @@ fun PolicyScreen(
                             title = { CupertinoText(policy.value.ifBlank { "未命名规则" }) },
                             caption = { CupertinoText(captionText) },
                         )
-                        actionRow("删除第 ${index + 1} 条规则") { vm.removePolicy(index) }
                     }
                 }
             }
