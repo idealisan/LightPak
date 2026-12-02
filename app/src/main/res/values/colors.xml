@@ -4,4 +4,6 @@
     <color name="ios_grouped_dark">#000000</color>
     <color name="ios_blue_light">#007AFF</color>
     <color name="ios_blue_dark">#0A84FF</color>
+    <!-- 自适应图标背景，取山顶天空色，与前景自带天空无缝衔接 -->
+    <color name="ic_launcher_background">#8C9CA4</color>
 </resources>

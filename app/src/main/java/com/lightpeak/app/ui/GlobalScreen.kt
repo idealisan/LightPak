@@ -24,15 +24,14 @@ import androidx.core.content.ContextCompat
 import com.lightpeak.app.vm.MainViewModel
 import com.lightpeak.app.vpn.VpnState
 import io.github.robinpcrd.cupertino.CupertinoIcon
-import io.github.robinpcrd.cupertino.CupertinoTextField
+import io.github.robinpcrd.cupertino.CupertinoBorderedTextField
 import io.github.robinpcrd.cupertino.cancel
 import io.github.robinpcrd.cupertino.default
 import io.github.robinpcrd.cupertino.CupertinoAlertDialog
-import io.github.robinpcrd.cupertino.CupertinoNavigationTitle
 import io.github.robinpcrd.cupertino.CupertinoText
 import io.github.robinpcrd.cupertino.ExperimentalCupertinoApi
 import io.github.robinpcrd.cupertino.icons.CupertinoIcons
-import io.github.robinpcrd.cupertino.icons.outlined.Checkmark
+import io.github.robinpcrd.cupertino.icons.filled.CheckmarkCircle
 import io.github.robinpcrd.cupertino.section.link
 import io.github.robinpcrd.cupertino.section.section
 import io.github.robinpcrd.cupertino.section.sectionTitle
@@ -73,7 +72,6 @@ fun GlobalScreen(
         }
     }
     LazyColumn(modifier = Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = bottomPadding), overscrollEffect = rememberCupertinoOverscrollEffect()) {
-        item { CupertinoNavigationTitle { CupertinoText("全局") } }
         section(title = { CupertinoText("连接".sectionTitle()) }) {
             labeledRow(
                 "状态",
@@ -172,6 +170,15 @@ fun GlobalScreen(
                 caption = { CupertinoText(global.listenPort) },
             )
         }
+
+        section(title = { CupertinoText("日志".sectionTitle()) }) {
+            link(
+                onClick = { onNavigate("logs") },
+                title = { CupertinoText("查看日志") },
+            )
+            labeledRow("上传速度", formatBytes(vm.upBytes.value))
+            labeledRow("下载速度", formatBytes(vm.downBytes.value))
+        }
     }
 
     if (showLanAlert) {
@@ -194,7 +201,7 @@ fun GlobalScreen(
             onDismissRequest = { showPortDialog = false },
             title = { CupertinoText("代理端口") },
             message = {
-                CupertinoTextField(
+                CupertinoBorderedTextField(
                     value = portDraft,
                     onValueChange = { portDraft = it },
                     singleLine = true,
@@ -246,7 +253,7 @@ private fun ChoicePage(which: String, vm: MainViewModel, bottomPadding: Dp, onNa
                     trailingIcon = {
                         if (current == value) {
                             CupertinoIcon(
-                                imageVector = CupertinoIcons.Outlined.Checkmark,
+                                imageVector = CupertinoIcons.Filled.CheckmarkCircle,
                                 contentDescription = "已选中",
                             )
                         }

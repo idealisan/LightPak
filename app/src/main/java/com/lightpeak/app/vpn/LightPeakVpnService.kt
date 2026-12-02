@@ -11,7 +11,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.os.ParcelFileDescriptor
 import java.util.Locale
 import androidx.core.app.NotificationCompat
 import com.lightpeak.app.MainActivity
@@ -28,6 +27,7 @@ class LightPeakVpnService : VpnService() {
         const val ACTION_STOP = "com.lightpeak.app.action.STOP"
         private const val CHANNEL_ID = "lightpak-vpn"
         private const val FOREGROUND_ID = 1
+        private val configJson = Json { encodeDefaults = true }
     }
 
     private val speedHandler = Handler(Looper.getMainLooper())
@@ -35,7 +35,6 @@ class LightPeakVpnService : VpnService() {
     private var useTrafficStats = false
     private var upWindow = SpeedWindow()
     private var downWindow = SpeedWindow()
-    private var tunPfd: ParcelFileDescriptor? = null
     private var stopping = false
 
     private val speedRunnable = object : Runnable {
@@ -102,10 +101,9 @@ class LightPeakVpnService : VpnService() {
 
         XrayController.stop()
         speedHandler.removeCallbacks(speedRunnable)
-        tunPfd?.close()
-        tunPfd = null
 
-        var fd = 0
+        val appConfigJson = configJson.encodeToString(config)
+        useTrafficStats = !wantVpn && !wantProxy
         if (wantVpn) {
             val builder = Builder()
                 .setSession("LightPeak")
@@ -125,14 +123,16 @@ class LightPeakVpnService : VpnService() {
                     builder.addDnsServer("1.0.0.1")
                 }
             }
-            tunPfd = builder.establish() ?: throw IllegalStateException("未获得 VPN 权限")
-            fd = tunPfd!!.fd
-        }
-
-        val appConfigJson = Json { encodeDefaults = true }.encodeToString(config)
-        useTrafficStats = !wantVpn && !wantProxy
-        if (wantVpn || wantProxy) {
-            XrayController.start(appConfigJson, fd)
+            val pfd = builder.establish() ?: throw IllegalStateException("未获得 VPN 权限")
+            try {
+                XrayController.start(appConfigJson, pfd.fd)
+            } finally {
+                // xray 在 Start 时复制了该描述符；原描述符必须立即关闭，否则
+                // 内核停止后 TUN 仍被本应用的 fd 持有，系统无法断开连接。
+                pfd.close()
+            }
+        } else if (wantProxy) {
+            XrayController.start(appConfigJson, 0)
         }
 
         VpnState.lastError.value = null
@@ -156,8 +156,6 @@ class LightPeakVpnService : VpnService() {
         speedEnabled = false
         useTrafficStats = false
         XrayController.stop()
-        tunPfd?.close()
-        tunPfd = null
         VpnState.connected.value = false
         VpnState.proxyConnected.value = false
         VpnState.uplink.value = 0
@@ -170,7 +168,7 @@ class LightPeakVpnService : VpnService() {
         vpn && proxy -> "VPN + 端口代理已启动"
         vpn -> "VPN 已连接 · 流量受保护"
         proxy -> "端口代理已启动"
-        else -> "LightPeak"
+        else -> "服务空闲"
     }
 
     private fun buildNotification(detail: String? = null): Notification {
@@ -184,7 +182,6 @@ class LightPeakVpnService : VpnService() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("LightPeak")
             .setContentText(detail ?: "正在启动…")
             .setContentIntent(pendingIntent)
             .setOngoing(true)

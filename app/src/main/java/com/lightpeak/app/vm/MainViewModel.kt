@@ -26,17 +26,34 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
+
 import kotlinx.serialization.json.Json
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+@Serializable
+data class SpeedResult(val latencyMs: Int, val speedBps: Double)
+
+/** Live test status for a server; kept in the VM so it survives screen recomposition. */
+data class ServerTestState(
+    val running: Boolean = false,
+    val failed: Boolean = false,
+    val message: String = "",
+)
+
 class MainViewModel(app: Application) : AndroidViewModel(app) {
+    // gomobile/Go reads default-valued fields (e.g. port=443) that kotlinx
+    // omits by default, so bridge payloads must encode defaults explicitly.
+    private val jsonFull = Json { encodeDefaults = true }
     private val repository = ConfigRepository(app)
 
     private val _config = MutableStateFlow(repository.load())
     val config: StateFlow<AppConfig> = _config.asStateFlow()
+    private val _testStates = MutableStateFlow<Map<String, ServerTestState>>(emptyMap())
+    val testStates: StateFlow<Map<String, ServerTestState>> = _testStates.asStateFlow()
 
     val selectedTab = mutableStateOf(0)
     val vpnConnected = mutableStateOf(false)
@@ -152,10 +169,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun removeServer(id: String) {
+        val current = _config.value
+        val remaining = current.servers.filterNot { it.id == id }
         saveConfig(
-            _config.value.copy(
-                servers = _config.value.servers.filterNot { it.id == id },
-                activeId = if (_config.value.activeId == id) "" else _config.value.activeId,
+            current.copy(
+                servers = remaining,
+                activeId = if (current.activeId == id) {
+                    remaining.firstOrNull()?.id ?: ""
+                } else current.activeId,
             ),
         )
     }
@@ -205,30 +226,62 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         saveConfig(_config.value.copy(subscriptions = _config.value.subscriptions + sub))
     }
 
-    /** 移除订阅并清除它导入的节点，避免留下孤儿配置。 */
-    fun testLatency(server: ServerConfig) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val result = runCatching { Gobridge.testServerLatency(server.address, server.port) }
-            withContext(Dispatchers.Main) {
-                result.onSuccess { ms ->
-                    saveConfig(
-                        _config.value.copy(
-                            results = _config.value.results + (server.id to ServerResult(latencyMs = ms.toInt())),
+    /**
+     * Measure a server through a temporary in-process proxy (sun-ray style),
+     * storing both latency and download speed. Serial calls only: callers
+     * await each result before starting the next so servers do not compete
+     * for bandwidth.
+     */
+    suspend fun testServer(server: ServerConfig): Boolean = withContext(Dispatchers.IO) {
+        withContext(Dispatchers.Main) {
+            _testStates.value = _testStates.value + (server.id to ServerTestState(running = true))
+        }
+        val result = runCatching {
+            val json = jsonFull.encodeToString(server)
+            val raw = Gobridge.testServerThroughProxy(json)
+            Json.decodeFromString<SpeedResult>(raw)
+        }
+        withContext(Dispatchers.Main) {
+            result.onSuccess { r ->
+                saveConfig(
+                    _config.value.copy(
+                        results = _config.value.results + (
+                            server.id to ServerResult(
+                                latencyMs = r.latencyMs,
+                                speedBps = r.speedBps,
+                                testedAt = System.currentTimeMillis(),
+                            )
                         ),
-                    )
-                }
-                appendLog(
-                    result.fold(
-                        onSuccess = { "节点「${server.name}」TCP 延迟 ${it} ms" },
-                        onFailure = { "延迟测试失败：${it.message}" },
                     ),
                 )
+                _testStates.value = _testStates.value + (server.id to ServerTestState())
+                appendLog("节点「${server.name}」测速：${r.latencyMs} ms · ${formatSpeed(r.speedBps)}")
+            }
+            result.onFailure { e ->
+                val msg = e.message?.take(80) ?: "未知错误"
+                _testStates.value = _testStates.value + (
+                    server.id to ServerTestState(failed = true, message = msg)
+                )
+                appendLog("节点「${server.name}」测速失败：$msg")
             }
         }
+        result.isSuccess
+    }
+
+    /** Backwards-compatible wrapper retained for the per-server menu action. */
+    fun testLatency(server: ServerConfig) {
+        viewModelScope.launch { testServer(server) }
+    }
+
+    private fun formatSpeed(bytesPerSecond: Double): String = when {
+        bytesPerSecond <= 0 -> "0 B/s"
+        bytesPerSecond < 1024 -> "${bytesPerSecond.toInt()} B/s"
+        bytesPerSecond < 1024 * 1024 -> "%.1f KB/s".format(bytesPerSecond / 1024)
+        else -> "%.1f MB/s".format(bytesPerSecond / 1024 / 1024)
     }
 
     fun shareServer(server: ServerConfig): String = try {
-        Gobridge.shareLink(Json.encodeToString(server))
+        Gobridge.shareLink(jsonFull.encodeToString(server))
     } catch (e: Exception) {
         appendLog("生成分享链接失败：${e.message?.take(120) ?: "未知错误"}")
         ""
@@ -238,15 +291,72 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _config.value.subscriptions.forEach { updateSubscription(it.id) }
     }
 
+    /** 移除订阅并清除它导入的节点，避免留下孤儿配置。 */
     fun removeSubscription(id: String) {
         val current = _config.value
+        val remaining = current.servers.filterNot { it.subscriptionId == id }
         saveConfig(
             current.copy(
                 subscriptions = current.subscriptions.filterNot { it.id == id },
-                servers = current.servers.filterNot { it.subscriptionId == id },
+                servers = remaining,
+                activeId = if (remaining.any { it.id == current.activeId }) {
+                    current.activeId
+                } else {
+                    remaining.firstOrNull()?.id ?: ""
+                },
             ),
         )
     }
+
+    /** 批量删除节点：若激活节点被删除，按 normalize 规则改指向剩余首个节点。 */
+    fun removeServers(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        val current = _config.value
+        val remaining = current.servers.filterNot { it.id in ids }
+        saveConfig(
+            current.copy(
+                servers = remaining,
+                activeId = if (remaining.any { it.id == current.activeId }) {
+                    current.activeId
+                } else {
+                    remaining.firstOrNull()?.id ?: ""
+                },
+            ),
+        )
+    }
+
+    /** 批量删除订阅，同时清除这些订阅导入的节点。 */
+    fun removeSubscriptions(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        val current = _config.value
+        val remaining = current.servers.filterNot { it.subscriptionId in ids }
+        saveConfig(
+            current.copy(
+                subscriptions = current.subscriptions.filterNot { it.id in ids },
+                servers = remaining,
+                activeId = if (remaining.any { it.id == current.activeId }) {
+                    current.activeId
+                } else {
+                    remaining.firstOrNull()?.id ?: ""
+                },
+            ),
+        )
+    }
+
+    /** 批量删除策略：按索引倒序删除，避免前面的删除导致后面的索引漂移。 */
+    fun removePolicies(indices: Set<Int>) {
+        if (indices.isEmpty()) return
+        val current = _config.value
+        var policies = current.global.policies
+        indices.sortedDescending().forEach { index ->
+            policies = policies.filterIndexed { i, _ -> i != index }
+        }
+        saveConfig(current.copy(global = current.global.copy(policies = policies)))
+    }
+
+    /** 批量生成分享链接，逐行拼接为可复制文本。 */
+    fun shareServers(servers: List<ServerConfig>): String =
+        servers.joinToString("\n") { shareServer(it) }
 
     /** 编辑订阅名称与地址。 */
     fun updateSubscriptionInfo(id: String, name: String, url: String) {
@@ -295,21 +405,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val safeUrl = sanitizeUrl(sub.url)
                 val message = "订阅「${sub.name}」更新失败（$safeUrl）"
                 withContext(Dispatchers.Main) {
-                    // 错误写回订阅本身，UI 可见；用当前快照合并，避免覆盖并发修改。
+                    // 订阅可能已在拉取期间被删除：用当前快照确认，避免写回孤儿数据。
                     val current = _config.value
-                    saveConfig(
-                        current.copy(
-                            subscriptions = current.subscriptions.map {
-                                if (it.id == id) it.copy(lastError = message) else it
-                            },
-                        ),
-                    )
-                    appendLog("订阅更新失败：$message")
+                    if (current.subscriptions.any { it.id == id }) {
+                        saveConfig(
+                            current.copy(
+                                subscriptions = current.subscriptions.map {
+                                    if (it.id == id) it.copy(lastError = message) else it
+                                },
+                            ),
+                        )
+                        appendLog("订阅更新失败：$message")
+                    }
                 }
                 return@launch
             }
             withContext(Dispatchers.Main) {
                 val current = _config.value
+                // 拉取期间用户可能已删除该订阅；此时丢弃结果，避免节点复活。
+                if (current.subscriptions.none { it.id == id }) {
+                    appendLog("订阅「${sub.name}」已删除，放弃更新结果")
+                    return@withContext
+                }
                 val kept = current.servers.filterNot { it.subscriptionId == id }
                 saveConfig(
                     current.copy(

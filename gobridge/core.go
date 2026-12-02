@@ -1,13 +1,11 @@
 package gobridge
 
-// core.go embeds xray-core as a library: the GUI process and the proxy core
-// are one single binary, talking through function calls — no subprocess, no
-// command line. Start/stop call core.Instance directly, logs come through
-// log.RegisterHandler, traffic counters through the stats manager.
-// Protocol-specific config building lives in protocols.go.
+// core.go defines the app-level config model (sunray.json-compatible) and
+// builds the xray-core JSON: protocols, routing, DNS and the stats/policy
+// sections. Protocol-specific outbounds live in protocols.go; the in-process
+// instance is owned by bridge.go's Engine.
 
 import (
-	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -16,13 +14,7 @@ import (
 	"net"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
-
-	"github.com/xtls/xray-core/common/log"
-	"github.com/xtls/xray-core/core"
-	"github.com/xtls/xray-core/features/stats"
-	"github.com/xtls/xray-core/infra/conf/serial"
 )
 
 // globalConfig is shared by every server: inbound, logging and routing.
@@ -439,164 +431,3 @@ func isLoopbackHost(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// guiHandler turns xray log messages into lines for the UI. Severity values
-// grow with verbosity (Debug=4 is the most verbose), so a message is dropped
-// when it is more verbose than the configured level.
-type guiHandler struct {
-	fn    func(string)
-	level log.Severity
-}
-
-func (h *guiHandler) Handle(msg log.Message) {
-	if gm, ok := msg.(*log.GeneralMessage); ok && gm.Severity > h.level {
-		return
-	}
-	h.fn(msg.String())
-}
-
-func severityForLogLevel(level string) log.Severity {
-	switch strings.ToLower(strings.TrimSpace(level)) {
-	case "debug":
-		return log.Severity_Debug
-	case "info":
-		return log.Severity_Info
-	case "warning", "warn":
-		return log.Severity_Warning
-	case "error":
-		return log.Severity_Error
-	default:
-		return log.Severity_Warning
-	}
-}
-
-func guiHandlerForConfig(cfgJSON []byte, fn func(string)) *guiHandler {
-	var cfg struct {
-		Log struct {
-			LogLevel string `json:"loglevel"`
-		} `json:"log"`
-	}
-	_ = json.Unmarshal(cfgJSON, &cfg)
-	return &guiHandler{fn: fn, level: severityForLogLevel(cfg.Log.LogLevel)}
-}
-
-// xrayCore owns the in-process Instance.
-type xrayCore struct {
-	mu       sync.Mutex
-	instance *core.Instance
-}
-
-func (x *xrayCore) Running() bool {
-	x.mu.Lock()
-	defer x.mu.Unlock()
-	return x.instance != nil
-}
-
-// Start builds and starts a core instance in this process. onLog receives
-// xray log lines on arbitrary goroutines; it should hop to the UI thread.
-func (x *xrayCore) Start(cfgJSON []byte, onLog func(string)) (err error) {
-	x.mu.Lock()
-	if x.instance != nil {
-		x.mu.Unlock()
-		return errors.New("已在运行中")
-	}
-	x.mu.Unlock()
-
-	// Some of the core's dependencies panic when they cannot do their work,
-	// the TUN interface without the rights for one. Such a panic must not
-	// take the app with it, so it becomes an error here.
-	var inst *core.Instance
-	defer func() {
-		if r := recover(); r != nil {
-			if inst != nil {
-				_ = inst.Close()
-			}
-			err = fmt.Errorf("内核启动时出错: %v", r)
-		}
-	}()
-
-	inst, err = startInstance(cfgJSON)
-	if err != nil {
-		return err
-	}
-	x.mu.Lock()
-	x.instance = inst
-	x.mu.Unlock()
-
-	// xray registers its own log handler during Start; ours goes in after
-	// it, so log lines land in the GUI.
-	log.RegisterHandler(guiHandlerForConfig(cfgJSON, onLog))
-	return nil
-}
-
-// startInstance builds and starts a core instance in this process. The
-// caller owns it and closes it when done; the user instance and the
-// temporary instance used by the speed test both go through here.
-func startInstance(cfgJSON []byte) (*core.Instance, error) {
-	pbConf, err := serial.DecodeJSONConfig(bytes.NewReader(cfgJSON))
-	if err != nil {
-		return nil, fmt.Errorf("解析配置: %w", err)
-	}
-	coreConf, err := pbConf.Build()
-	if err != nil {
-		return nil, fmt.Errorf("构建配置: %w", err)
-	}
-	inst, err := core.New(coreConf)
-	if err != nil {
-		return nil, fmt.Errorf("创建内核: %w", err)
-	}
-	if err := inst.Start(); err != nil {
-		inst.Close()
-		return nil, fmt.Errorf("启动内核: %w", err)
-	}
-	return inst, nil
-}
-
-// Stop closes the instance. Function call, not a kill.
-func (x *xrayCore) Stop() error {
-	x.mu.Lock()
-	inst := x.instance
-	x.instance = nil
-	x.mu.Unlock()
-	if inst == nil {
-		return nil
-	}
-	return inst.Close()
-}
-
-// internetTrafficCounter reports whether a counter measures the app's own
-// link to the internet. Inbound counters measure the loopback between this
-// app and local clients: every byte there is already counted again on the
-// outbound side, so adding both would double the rate. The loopback-only
-// direct-lo and the blackhole outbound are not internet traffic either.
-func internetTrafficCounter(name string) bool {
-	return strings.HasPrefix(name, "outbound>>>proxy>>>traffic>>>") ||
-		strings.HasPrefix(name, "outbound>>>direct>>>traffic>>>")
-}
-
-// Traffic sums the in-process stats counters: total uplink and downlink bytes
-// exchanged with the internet, through the proxy or a direct outbound.
-func (x *xrayCore) Traffic() (up, down int64) {
-	x.mu.Lock()
-	inst := x.instance
-	x.mu.Unlock()
-	if inst == nil {
-		return 0, 0
-	}
-	m, ok := inst.GetFeature(stats.ManagerType()).(stats.Manager)
-	if !ok {
-		return 0, 0
-	}
-	m.VisitCounters(func(name string, c stats.Counter) bool {
-		if !internetTrafficCounter(name) {
-			return true
-		}
-		switch {
-		case strings.HasSuffix(name, ">>>uplink"):
-			up += c.Value()
-		case strings.HasSuffix(name, ">>>downlink"):
-			down += c.Value()
-		}
-		return true
-	})
-	return up, down
-}

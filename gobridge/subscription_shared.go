@@ -465,7 +465,9 @@ func parseShadowsocks(raw string) (serverConfig, error) {
 		body = body[:i]
 	}
 	if strings.Contains(query, "plugin=") {
-		return serverConfig{}, errors.New("暂不支持 Shadowsocks 插件")
+		// SIP003 plugins are separate processes; xray-core's shadowsocks
+		// outbound has no plugin field and the Android core is in-process.
+		return serverConfig{}, errors.New("Shadowsocks SIP003 插件需独立进程，内嵌内核无法使用")
 	}
 
 	var userinfo, hostport string

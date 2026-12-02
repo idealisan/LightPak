@@ -42,7 +42,8 @@ data class GlobalConfig(
 
 @Serializable
 data class ServerConfig(
-    val id: String,
+    // 外部导入的旧配置可能没有 id；给默认值让整份配置仍可解析，由 load() 统一补号。
+    val id: String = "",
     @SerialName("subscriptionId") val subscriptionId: String = "",
     val name: String = "",
     val protocol: String = "vless",
@@ -80,8 +81,8 @@ data class ServerConfig(
 
 @Serializable
 data class SubscriptionConfig(
-    val id: String,
-    val name: String,
+    val id: String = "",
+    val name: String = "",
     val url: String = "",
     @SerialName("updatedAt") val updatedAt: Long = 0,
     @SerialName("serverCount") val serverCount: Int = 0,

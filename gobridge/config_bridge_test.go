@@ -46,6 +46,28 @@ func TestBuildConfigAndroidTun(t *testing.T) {
 	}
 }
 
+func TestBuildConfigProxyOnly(t *testing.T) {
+	appJSON := `{
+		"global": {"listenPort": "10808", "proxyEnabled": true, "tunEnabled": false},
+		"servers": [{
+			"id": "test", "protocol": "vless", "address": "example.com",
+			"port": "443", "secret": "uuid", "network": "tcp", "security": "tls"
+		}],
+		"activeId": "test"
+	}`
+	got, err := BuildConfig(appJSON)
+	if err != nil {
+		t.Fatalf("BuildConfig: %v", err)
+	}
+	// Port-proxy-only mode must still open the mixed inbound, but never the TUN.
+	if !strings.Contains(got, `"protocol": "mixed"`) {
+		t.Errorf("proxy-only config missing mixed inbound:\n%s", got)
+	}
+	if strings.Contains(got, `"protocol": "tun"`) {
+		t.Errorf("proxy-only config must not contain a TUN inbound:\n%s", got)
+	}
+}
+
 func TestBuildConfigUnknownProtocolReturnsError(t *testing.T) {
 	appJSON := `{
 		"global": {"listenPort": "10808"},

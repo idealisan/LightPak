@@ -32,8 +32,16 @@ object XrayController {
 
     @Synchronized
     fun stop() {
-        engine?.stop()
+        val current = engine
         engine = null
+        if (current == null) return
+        // gomobile maps Go's error return to a checked exception. A failure to
+        // close the core (e.g. the TUN handler) must not take down the service.
+        try {
+            current.stop()
+        } catch (e: Exception) {
+            emit("停止内核失败：${e.message}")
+        }
     }
 
     fun uplink(): Long = engine?.uplink() ?: 0L

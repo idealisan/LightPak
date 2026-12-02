@@ -15,16 +15,21 @@ class ConfigRepository(private val context: Context) {
     private val file = File(context.filesDir, "lightpeak.json")
     private val json = Json {
         ignoreUnknownKeys = true
+        // sun-ray(Go) 把 nil slice 序列化成 null（例如没有节点时 "servers": null）。
+        // 不开启此开关会让整份 sunray.json 解析失败，进而永久阻塞保存。
+        coerceInputValues = true
         prettyPrint = true
         encodeDefaults = true
     }
 
+    @Volatile
     var lastError: String? = null
         private set
 
     /** 解析或读取失败时置位：此后任何 save() 都必须拒绝写盘，避免覆盖原文件。 */
     private var persistBlocked = false
 
+    @Synchronized
     fun load(): AppConfig {
         lastError = null
         persistBlocked = false
@@ -43,10 +48,22 @@ class ConfigRepository(private val context: Context) {
         return normalize(loaded)
     }
 
-    /** 旧版本首次启动留下的空白 VLESS 节点无法启动内核，迁移成直连节点。 */
+    /**
+     * 兼容旧版本与外部导入的配置：
+     * - 空白 VLESS 节点迁移成直连节点，否则内核无法启动；
+     * - 缺失/重复的 id 补全，否则按 id 的增删改会互相覆盖；
+     * - activeId 必须指向存在的节点。
+     */
     private fun normalize(config: AppConfig): AppConfig {
+        // 与 gobridge/protocols.go 中 needsAddr=true 的协议保持一致：
+        // blackhole/dns/loopback/freedom 本来就允许地址为空，不能被误改成直连。
+        val addressRequired = setOf(
+            "vless", "vmess", "trojan", "shadowsocks", "socks", "http",
+            "wireguard", "hysteria", "masque",
+        )
+        val usedServerIds = HashSet<String>()
         val servers = config.servers.map { server ->
-            if (server.address.isBlank() && server.protocol != "freedom") {
+            val migrated = if (server.address.isBlank() && server.protocol in addressRequired) {
                 server.copy(
                     name = server.name.ifBlank { "直连" },
                     protocol = "freedom",
@@ -55,30 +72,73 @@ class ConfigRepository(private val context: Context) {
             } else {
                 server
             }
+            val id = uniqueId(migrated.id, usedServerIds)
+            migrated.copy(id = id)
+        }
+        val usedSubscriptionIds = HashSet<String>()
+        val subscriptions = config.subscriptions.map { sub ->
+            sub.copy(id = uniqueId(sub.id, usedSubscriptionIds))
         }
         val activeId = if (servers.any { it.id == config.activeId }) {
             config.activeId
         } else {
             servers.firstOrNull()?.id ?: ""
         }
-        return config.copy(servers = servers, activeId = activeId)
+        return config.copy(
+            servers = servers,
+            subscriptions = subscriptions,
+            activeId = activeId,
+        )
     }
 
+    /** 空 id 或重复 id 都换成新的，保证列表内 id 唯一。 */
+    private fun uniqueId(candidate: String, used: MutableSet<String>): String {
+        val trimmed = candidate.trim()
+        if (trimmed.isNotEmpty() && used.add(trimmed)) return trimmed
+        while (true) {
+            val fresh = newId()
+            if (used.add(fresh)) return fresh
+        }
+    }
+
+    @Synchronized
     fun save(config: AppConfig): Boolean {
         if (persistBlocked) {
             // 原文件不可解析；lastError 已由 load() 填好，绝不覆盖用户数据。
             return false
         }
+        // 先读原文件并合并出完整内容。读/合并失败一律置位并拒绝写盘，
+        // 防止把无法解析（可能含未知字段）的原文件覆盖掉。
+        val original = try {
+            if (file.exists()) file.readText() else null
+        } catch (e: Exception) {
+            persistBlocked = true
+            lastError = "配置读取失败，原文件已保留：${e.message}"
+            return false
+        }
+        val updated = try {
+            json.encodeToString(config)
+        } catch (e: Exception) {
+            lastError = "配置序列化失败：${e.message}"
+            return false
+        }
+        val content = try {
+            if (original != null) mergePreservingUnknown(original, updated) else updated
+        } catch (e: Exception) {
+            persistBlocked = true
+            lastError = "配置合并失败，原文件已保留：${e.message}"
+            return false
+        }
+        // 独立临时文件，避免并发保存争用同一个 .tmp；renameTo 在 Android 上是原子替换。
         return try {
-            val tmp = File(context.filesDir, "lightpeak.json.tmp")
-            val updated = json.encodeToString(config)
-            val content = if (file.exists()) mergePreservingUnknown(file.readText(), updated) else updated
+            val tmp = File.createTempFile("lightpeak-", ".tmp", context.filesDir)
             tmp.writeText(content)
             val ok = tmp.renameTo(file)
-            if (!ok) {
-                lastError = "配置保存失败：无法替换原文件"
-            } else {
+            if (ok) {
                 lastError = null
+            } else {
+                tmp.delete()
+                lastError = "配置保存失败：无法替换原文件"
             }
             ok
         } catch (e: Exception) {
@@ -88,13 +148,22 @@ class ConfigRepository(private val context: Context) {
     }
 
     private fun mergePreservingUnknown(original: String, updated: String): String {
-        val base = json.parseToJsonElement(original) as? JsonObject ?: return updated
-        val patch = json.parseToJsonElement(updated) as? JsonObject ?: return updated
+        val base = json.parseToJsonElement(original) as? JsonObject
+            ?: throw SerializationException("原配置不是 JSON 对象")
+        val patch = json.parseToJsonElement(updated) as? JsonObject
+            ?: throw SerializationException("新配置不是 JSON 对象")
         fun merge(b: JsonObject, p: JsonObject): JsonObject = JsonObject(buildMap {
             putAll(b)
             p.forEach { (key, value) ->
                 val old = b[key]
-                put(key, if (old is JsonObject && value is JsonObject) merge(old, value) else value)
+                // results 是以节点 id 为键的 Map，必须整体替换；深合并会让已删除节点的
+                // 测试结果一直残留在文件里。其它对象（尤其 global）深合并以保留未知字段。
+                val merged = if (key != "results" && old is JsonObject && value is JsonObject) {
+                    merge(old, value)
+                } else {
+                    value
+                }
+                put(key, merged)
             }
         })
         return json.encodeToString(merge(base, patch))

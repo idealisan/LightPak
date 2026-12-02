@@ -167,8 +167,8 @@ func (e *Engine) counter(direction string) int64 {
 	}
 	var total int64
 	m.VisitCounters(func(name string, c stats.Counter) bool {
-		// Same rule as sun-ray's internetTrafficCounter: count only the
-		// outbounds that actually reach the internet, not loopback duplicates.
+		// Count only the outbounds that actually reach the internet, not
+		// loopback duplicates or the block/direct-lo outbounds.
 		if !strings.HasPrefix(name, "outbound>>>proxy>>>traffic>>>") &&
 			!strings.HasPrefix(name, "outbound>>>direct>>>traffic>>>") {
 			return true

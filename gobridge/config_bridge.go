@@ -74,6 +74,9 @@ func (e *Engine) StartWithAppConfig(appConfigJSON string, tunFd int64) (err erro
 		clearTunFd()
 		return err
 	}
+	// Instance.Start is synchronous and xray duplicates the descriptor while
+	// starting its TUN handler, so the env variable is no longer needed.
+	clearTunFd()
 	return nil
 }
 

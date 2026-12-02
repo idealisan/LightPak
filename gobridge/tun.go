@@ -51,12 +51,10 @@ func tunInbound(g *globalConfig) map[string]any {
 		"mtu":     mtu,
 		"gateway": []string{gateway},
 	}
-	if androidMode {
-		// Android VpnService installs the routes itself AND excludes this
-		// app from the tunnel via addDisallowedApplication, so xray must
-		// not touch the routing table or call net.InterfaceByName (which
-		// needs netlink permissions unavailable to a normal Android app).
-	} else {
+	if !androidMode {
+		// Android VpnService installs the routes itself and excludes this app
+		// via addDisallowedApplication, so xray must not touch the routing
+		// table or call net.InterfaceByName (no netlink on Android).
 		settings["desc"] = "Wintun"
 		settings["autoSystemRoutingTable"] = routes
 		settings["autoOutboundsInterface"] = "auto"

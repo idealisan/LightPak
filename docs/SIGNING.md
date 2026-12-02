@@ -15,21 +15,17 @@ GitHub Actions 在检测到签名 secrets 后，会额外构建并上传**已签
 
 四项都配置好才能启用签名构建；只配一部分会导致 release 构建失败。
 
-## 已准备好的数据
+## 本地生成的数据
 
-本机已生成一份自签名 keystore，待填入的值整理在（**已 gitignore，不会提交**）：
+签名相关的临时文件一律放在项目内 `TMP/`（**已 gitignore，不会提交**），不要使用系统临时目录。这些文件是**本机生成、按机器各自保存**的，不会随仓库分发；若当前机器上没有，按下面的「重新生成」步骤创建。
 
-```
-TMP/github-secrets.txt
-```
-
-文件里每行是 `NAME=value`，直接把 value 复制到 GitHub 对应 secret 即可。相关文件：
+生成后待填入 GitHub 的值整理在 `TMP/github-secrets.txt`，文件里每行是 `NAME=value`，直接把 value 复制到 GitHub 对应 secret 即可。相关文件：
 
 - `TMP/lightpak-release.jks` — keystore 本体
 - `TMP/lightpak-release.jks.b64` — Base64 文本
 - `TMP/.signing-pass` — 密码备份
 
-证书信息：RSA 2048，SHA256withRSA，有效期 10000 天，别名 `lightpak`，DN 为 `CN=LightPeak, OU=LightPeak, O=LightPeak, L=Beijing, ST=Beijing, C=CN`。
+建议证书参数：RSA 2048，SHA256withRSA，有效期 10000 天，别名 `lightpak`，DN 为 `CN=LightPeak, OU=LightPeak, O=LightPeak, L=Beijing, ST=Beijing, C=CN`。
 
 ## 安全提示
 
@@ -41,8 +37,8 @@ TMP/github-secrets.txt
 
 ```bash
 date "+%Y-%m-%d %H:%M:%S"
-cd /Users/songcheng/Developer/LightPeak
-KEYTOOL=/Users/songcheng/Library/Java/JavaVirtualMachines/corretto-17.0.7/Contents/Home/bin/keytool
+# 在仓库根目录执行。keytool 来自 JDK 17；若不在 PATH 中，改用 "$JAVA_HOME/bin/keytool"。
+KEYTOOL=keytool
 PASS=$(openssl rand -base64 24 | tr -d '/+=' | cut -c1-24)
 "$KEYTOOL" -genkeypair -v -keystore TMP/lightpak-release.jks -alias lightpak \
   -keyalg RSA -keysize 2048 -validity 10000 -storepass "$PASS" -keypass "$PASS" \
@@ -55,5 +51,5 @@ printf 'LP_KEYSTORE_BASE64=%s\nLP_KEYSTORE_PASSWORD=%s\nLP_KEY_ALIAS=lightpak\nL
 ## CI 行为
 
 - `push` 到 `master` / PR / 手动触发：跑单测 + 构建 arm64-v8a 与 x86_64 两个 debug APK，分别上传 artifact。
-- 推送 `v*` tag：若配置了签名 secrets，构建两个 ABI 的已签名 release APK，校验签名后一起附加到 GitHub Release。
+- 推送 `v*` tag：**必须**配置完整的四项签名 secrets，否则 CI 直接失败（不会静默跳过、也不会产出 Release）；配置齐全时构建两个 ABI 的已签名 release APK，校验签名后一起附加到 GitHub Release。
 - APK 同时包含 `arm64-v8a` 与 `x86_64` 两个独立产物（分别构建、分别签名、分别命名）。
