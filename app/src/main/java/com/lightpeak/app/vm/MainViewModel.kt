@@ -110,9 +110,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             !cfg.speedNotification && !cfg.tunEnabled && !cfg.proxyEnabled -> {
                 LightPeakVpnService.ACTION_STOP
             }
-            cfg.speedNotification && !VpnState.connected.value &&
-                !VpnState.proxyConnected.value && !cfg.proxyEnabled -> {
-                // 只有连接或端口代理开启时速度通知才有意义，不单独启动服务。
+            cfg.speedNotification && !cfg.tunEnabled &&
+                !VpnState.connected.value && !VpnState.proxyConnected.value &&
+                !cfg.proxyEnabled -> {
+                // Only speed notification is on, nothing to actually run: don't start the service.
+                // tunEnabled MUST be excluded: VpnState.connected only flips after the service
+                // starts, so including it would deadlock "enable VPN" when speed notify is on.
                 return
             }
             else -> LightPeakVpnService.ACTION_RESTART
