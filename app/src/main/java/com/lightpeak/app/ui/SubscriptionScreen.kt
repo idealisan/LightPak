@@ -90,11 +90,14 @@ fun SubscriptionScreen(
         )
     }
 
+    val overscroll = rememberCupertinoOverscrollEffect()
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .cupertinoOverscroll(overscroll),
         state = listState,
         contentPadding = PaddingValues(bottom = bottomPadding),
-        overscrollEffect = rememberCupertinoOverscrollEffect(),
+        overscrollEffect = overscroll,
     ) {
         section(title = { CupertinoText("订阅源".sectionTitle()) }) {
             if (subscriptions.isEmpty()) {

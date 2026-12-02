@@ -32,6 +32,7 @@ fun LogScreen(
         if (logs.isEmpty()) append("暂无日志") else append(logs.joinToString("\n"))
     }
     val scrollState = rememberScrollState()
+    val overscroll = rememberCupertinoOverscrollEffect()
 
     LaunchedEffect(text.length) {
         scrollState.animateScrollTo(scrollState.maxValue)
@@ -51,7 +52,8 @@ fun LogScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(scrollState)
+            .cupertinoOverscroll(overscroll)
+            .verticalScroll(scrollState, overscrollEffect = overscroll)
             .padding(horizontal = 16.dp, vertical = 8.dp)
             .padding(bottom = bottomPadding),
     ) {

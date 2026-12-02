@@ -2,6 +2,7 @@ package com.lightpeak.app.ui
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -16,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.lightpeak.app.data.PolicyConfig
 import com.lightpeak.app.data.ServerConfig
 import com.lightpeak.app.data.newId
@@ -123,14 +125,19 @@ fun ServerEditScreen(
 
     LaunchedEffect(draft) { onRegisterSave { save() } }
 
+    val overscroll = rememberCupertinoOverscrollEffect()
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .cupertinoOverscroll(overscroll),
         contentPadding = PaddingValues(bottom = bottomPadding),
-        overscrollEffect = rememberCupertinoOverscrollEffect(),
+        overscrollEffect = overscroll,
     ) {
         val spec = protocolSpec(draft.protocol)
-        section(title = { CupertinoText("服务器信息".sectionTitle()) }) {
-            labeledField("名称（可选）", draft.name) { draft = draft.copy(name = it) }
+        // All core-facing settings live in one group; only Node Actions and
+        // Delete stay as separate groups at the bottom.
+        section {
+            labeledField("名称", draft.name, placeholder = "可选") { draft = draft.copy(name = it) }
             labeledTextPicker("协议", draft.protocol, PROTOCOLS, onChange = { onDraftChange(draft.copy(protocol = it)) }, onPick = onPick)
             if (spec.needsAddr) {
                 labeledField("地址", draft.address) { draft = draft.copy(address = it.trim()) }
@@ -141,64 +148,62 @@ fun ServerEditScreen(
                     draft = draft.copy(secret = it.trim())
                 }
             }
-        }
 
-        // Protocol-specific fields (mirrors sun-ray's protocolRegistry.fields).
-        when (draft.protocol) {
-            "vless" -> section(title = { CupertinoText("VLESS".sectionTitle()) }) {
-                labeledPicker("Flow", draft.flow, FLOWS, onChange = { onDraftChange(draft.copy(flow = it)) }, onPick = onPick)
-                labeledField("加密（留空为 none）", draft.vlessEncrypt) {
-                    draft = draft.copy(vlessEncrypt = it.trim())
+            // Protocol-specific fields (mirrors sun-ray's protocolRegistry.fields).
+            when (draft.protocol) {
+                "vless" -> {
+                    labeledPicker("Flow", draft.flow, FLOWS, onChange = { onDraftChange(draft.copy(flow = it)) }, onPick = onPick)
+                    labeledField("加密（留空为 none）", draft.vlessEncrypt) {
+                        draft = draft.copy(vlessEncrypt = it.trim())
+                    }
+                }
+                "vmess" -> {
+                    labeledTextPicker("加密方式", draft.vmessSecurity, VMESS_SECURITIES, onChange = {
+                        onDraftChange(draft.copy(vmessSecurity = it))
+                    }, onPick = onPick)
+                    labeledField("AlterId", draft.vmessAlterId) {
+                        draft = draft.copy(vmessAlterId = it.trim())
+                    }
+                }
+                "shadowsocks" -> {
+                    labeledTextPicker("加密方法", draft.method, SS_METHODS, onChange = {
+                        onDraftChange(draft.copy(method = it))
+                    }, onPick = onPick)
+                }
+                "socks", "http" -> {
+                    labeledField("用户名", draft.user) { draft = draft.copy(user = it.trim()) }
+                    labeledField("密码", draft.pass, sensitive = true) { draft = draft.copy(pass = it.trim()) }
+                }
+                "wireguard" -> {
+                    labeledField("对端公钥", draft.peerKey) { draft = draft.copy(peerKey = it.trim()) }
+                    labeledField("预共享密钥（可选）", draft.wgPreSharedKey) {
+                        draft = draft.copy(wgPreSharedKey = it.trim())
+                    }
+                    labeledField("本机地址（逗号分隔）", draft.wgLocalAddr) {
+                        draft = draft.copy(wgLocalAddr = it.trim())
+                    }
+                    labeledField("KeepAlive 秒（可选）", draft.wgKeepAlive) {
+                        draft = draft.copy(wgKeepAlive = it.trim())
+                    }
+                    labeledField("MTU", draft.wgMtu) { draft = draft.copy(wgMtu = it.trim()) }
+                }
+                "masque" -> {
+                    labeledField("用户名（可选）", draft.user) { draft = draft.copy(user = it.trim()) }
+                    labeledField("远程 DNS（逗号分隔）", draft.remoteDns) {
+                        draft = draft.copy(remoteDns = it.trim())
+                    }
+                }
+                "freedom" -> {
+                    labeledTextPicker("域名解析策略", draft.freedomDomainStrategy, DOMAIN_STRATEGIES, onChange = {
+                        onDraftChange(draft.copy(freedomDomainStrategy = it))
+                    }, onPick = onPick)
+                }
+                "loopback" -> {
+                    labeledField("入站标签", draft.inboundTag) { draft = draft.copy(inboundTag = it.trim()) }
                 }
             }
-            "vmess" -> section(title = { CupertinoText("VMess".sectionTitle()) }) {
-                labeledTextPicker("加密方式", draft.vmessSecurity, VMESS_SECURITIES, onChange = {
-                    onDraftChange(draft.copy(vmessSecurity = it))
-                }, onPick = onPick)
-                labeledField("AlterId", draft.vmessAlterId) {
-                    draft = draft.copy(vmessAlterId = it.trim())
-                }
-            }
-            "shadowsocks" -> section(title = { CupertinoText("Shadowsocks".sectionTitle()) }) {
-                labeledTextPicker("加密方法", draft.method, SS_METHODS, onChange = {
-                    onDraftChange(draft.copy(method = it))
-                }, onPick = onPick)
-            }
-            "socks", "http" -> section(title = { CupertinoText("认证（可选）".sectionTitle()) }) {
-                labeledField("用户名", draft.user) { draft = draft.copy(user = it.trim()) }
-                labeledField("密码", draft.pass, sensitive = true) { draft = draft.copy(pass = it.trim()) }
-            }
-            "wireguard" -> section(title = { CupertinoText("WireGuard".sectionTitle()) }) {
-                labeledField("对端公钥", draft.peerKey) { draft = draft.copy(peerKey = it.trim()) }
-                labeledField("预共享密钥（可选）", draft.wgPreSharedKey) {
-                    draft = draft.copy(wgPreSharedKey = it.trim())
-                }
-                labeledField("本机地址（逗号分隔）", draft.wgLocalAddr) {
-                    draft = draft.copy(wgLocalAddr = it.trim())
-                }
-                labeledField("KeepAlive 秒（可选）", draft.wgKeepAlive) {
-                    draft = draft.copy(wgKeepAlive = it.trim())
-                }
-                labeledField("MTU", draft.wgMtu) { draft = draft.copy(wgMtu = it.trim()) }
-            }
-            "masque" -> section(title = { CupertinoText("MASQUE".sectionTitle()) }) {
-                labeledField("用户名（可选）", draft.user) { draft = draft.copy(user = it.trim()) }
-                labeledField("远程 DNS（逗号分隔）", draft.remoteDns) {
-                    draft = draft.copy(remoteDns = it.trim())
-                }
-            }
-            "freedom" -> section(title = { CupertinoText("直连".sectionTitle()) }) {
-                labeledTextPicker("域名解析策略", draft.freedomDomainStrategy, DOMAIN_STRATEGIES, onChange = {
-                    onDraftChange(draft.copy(freedomDomainStrategy = it))
-                }, onPick = onPick)
-            }
-            "loopback" -> section(title = { CupertinoText("回环".sectionTitle()) }) {
-                labeledField("入站标签", draft.inboundTag) { draft = draft.copy(inboundTag = it.trim()) }
-            }
-        }
 
-        if (spec.stream) {
-            section(title = { CupertinoText("传输".sectionTitle()) }) {
+            if (spec.stream) {
                 labeledTextPicker("传输", draft.network, NETWORKS, onChange = { onDraftChange(draft.copy(network = it)) }, onPick = onPick)
                 when (draft.network) {
                     "ws", "httpupgrade" -> {
@@ -210,8 +215,6 @@ fun ServerEditScreen(
                         labeledField("authority", draft.host) { draft = draft.copy(host = it.trim()) }
                     }
                 }
-            }
-            section(title = { CupertinoText("安全".sectionTitle()) }) {
                 labeledTextPicker("安全", draft.security, SECURITIES, onChange = { onDraftChange(draft.copy(security = it)) }, onPick = onPick)
                 when (draft.security) {
                     "tls" -> {
@@ -236,9 +239,7 @@ fun ServerEditScreen(
                         }, onPick = onPick)
                     }
                 }
-            }
-        } else if (spec.tlsOnly) {
-            section(title = { CupertinoText("安全".sectionTitle()) }) {
+            } else if (spec.tlsOnly) {
                 labeledRow("安全", "TLS（该协议强制使用）")
                 labeledField("SNI", draft.sni) { draft = draft.copy(sni = it.trim()) }
                 labeledField("ALPN（逗号分隔）", draft.alpn) { draft = draft.copy(alpn = it.trim()) }
@@ -318,10 +319,13 @@ fun SubscriptionEditScreen(
 
     LaunchedEffect(name, url) { onRegisterSave { save() } }
 
+    val overscroll = rememberCupertinoOverscrollEffect()
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .cupertinoOverscroll(overscroll),
         contentPadding = PaddingValues(bottom = bottomPadding),
-        overscrollEffect = rememberCupertinoOverscrollEffect(),
+        overscrollEffect = overscroll,
     ) {
         section(title = { CupertinoText("订阅信息".sectionTitle()) }) {
             labeledField("名称", name) { name = it }
@@ -385,13 +389,27 @@ fun PolicyEditScreen(
 
     LaunchedEffect(draft) { onRegisterSave { save() } }
 
+    val overscroll = rememberCupertinoOverscrollEffect()
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .cupertinoOverscroll(overscroll),
         contentPadding = PaddingValues(bottom = bottomPadding),
-        overscrollEffect = rememberCupertinoOverscrollEffect(),
+        overscrollEffect = overscroll,
     ) {
+        // Group description sits outside the section as a plain grey caption,
+        // not as a row inside the card.
+        item {
+            CupertinoText(
+                "类型决定匹配方式；值只填目标；动作：直连/代理/拦截。规则自上而下按顺序匹配。",
+                modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 8.dp),
+                style = CupertinoTheme.typography.body.copy(
+                    fontSize = CupertinoTheme.typography.body.fontSize * 2f / 3f,
+                ),
+                color = CupertinoTheme.colorScheme.secondaryLabel,
+            )
+        }
         section(title = { CupertinoText("规则信息".sectionTitle()) }) {
-            hintRow("类型决定匹配方式；值只填目标；动作：直连/代理/拦截。规则自上而下按顺序匹配。")
             labeledPicker("类型", draft.type, POLICY_TYPES, onChange = { onDraftChange(draft.copy(type = it)) }, onPick = onPick)
             labeledField("值", draft.value) { draft = draft.copy(value = it.trim()) }
             labeledPicker("动作", draft.action, POLICY_ACTIONS, onChange = { onDraftChange(draft.copy(action = it)) }, onPick = onPick)

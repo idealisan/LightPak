@@ -1,6 +1,7 @@
 package com.lightpeak.app.vm
 
 import android.app.Application
+import android.net.VpnService
 import android.content.Intent
 import android.os.Build
 import androidx.compose.runtime.mutableStateListOf
@@ -105,6 +106,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 delay(1000)
             }
         }
+        restoreServiceState()
+    }
+
+    /**
+     * Cold start: bring the foreground service back in line with the persisted
+     * switches. Android kills it when the process is force-stopped or the device
+     * reboots (START_NOT_STICKY), so the saved config alone is not enough —
+     * without this the UI shows VPN/proxy as "on" while nothing is running.
+     */
+    private fun restoreServiceState() {
+        val cfg = _config.value
+        if (cfg.servers.isEmpty()) return
+        val g = cfg.global
+        if (!g.tunEnabled && !g.proxyEnabled) return
+        if (g.tunEnabled && VpnService.prepare(getApplication()) != null) {
+            // Permission was revoked while the app was gone; don't start a
+            // service that would fail to establish the TUN. The user can
+            // re-enable VPN manually, which triggers the permission prompt.
+            appendLog("VPN 权限已失效，请手动重新开启 VPN")
+            return
+        }
+        applyServiceFlags()
     }
 
     /** 统一落盘入口：更新内存状态、检查返回值，并让 configError 反映最后一次结果。 */

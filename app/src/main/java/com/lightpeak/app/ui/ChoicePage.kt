@@ -29,10 +29,13 @@ fun ChoicePage(
     bottomPadding: androidx.compose.ui.unit.Dp,
     onPendingChange: (String) -> Unit,
 ) {
+    val overscroll = rememberCupertinoOverscrollEffect()
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .cupertinoOverscroll(overscroll),
         contentPadding = PaddingValues(bottom = bottomPadding),
-        overscrollEffect = rememberCupertinoOverscrollEffect(),
+        overscrollEffect = overscroll,
     ) {
         section(title = { CupertinoText("选择一项".sectionTitle()) }) {
             spec.options.forEach { (label, value) ->

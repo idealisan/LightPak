@@ -72,11 +72,14 @@ fun PolicyScreen(
         )
     }
 
+    val overscroll = rememberCupertinoOverscrollEffect()
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .cupertinoOverscroll(overscroll),
         state = listState,
         contentPadding = PaddingValues(bottom = bottomPadding),
-        overscrollEffect = rememberCupertinoOverscrollEffect(),
+        overscrollEffect = overscroll,
     ) {
         section(title = { CupertinoText("规则（按顺序匹配）".sectionTitle()) }) {
             if (policies.isEmpty()) {

@@ -62,7 +62,15 @@ fun GlobalScreen(
             vm.appendLog("通知权限未授予，无法显示速度通知")
         }
     }
-    LazyColumn(modifier = Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = bottomPadding), overscrollEffect = rememberCupertinoOverscrollEffect()) {
+    val overscroll = rememberCupertinoOverscrollEffect()
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .cupertinoOverscroll(overscroll),
+        state = listState,
+        contentPadding = PaddingValues(bottom = bottomPadding),
+        overscrollEffect = overscroll,
+    ) {
         section(title = { CupertinoText("连接".sectionTitle()) }) {
             labeledRow(
                 "状态",

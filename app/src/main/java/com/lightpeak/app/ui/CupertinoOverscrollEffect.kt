@@ -33,6 +33,7 @@ import androidx.compose.animation.core.animateTo
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.OverscrollEffect
+import androidx.compose.foundation.overscroll
 import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -159,6 +160,11 @@ class CupertinoOverscrollEffect(
 
     private fun NestedScrollSource.toCupertinoScrollSource(): CupertinoScrollSource? =
         when (this) {
+            // Compose 1.9 renamed UserInput/SideEffect to Drag/Fling. Without
+            // the new values the effect fell through to performScroll() and
+            // the rubber-band bounce silently disappeared.
+            NestedScrollSource.Drag -> CupertinoScrollSource.DRAG
+            NestedScrollSource.Fling -> CupertinoScrollSource.FLING
             NestedScrollSource.UserInput -> CupertinoScrollSource.DRAG
             NestedScrollSource.SideEffect -> CupertinoScrollSource.FLING
             else -> null
@@ -459,3 +465,15 @@ fun rememberCupertinoOverscrollEffect(applyClip: Boolean = true): CupertinoOvers
         CupertinoOverscrollEffect(density, layoutDirection, applyClip)
     }
 }
+
+/**
+ * Attach the effect as a visual Modifier as well. Newer Compose versions wrap
+ * LazyColumn's `overscrollEffect` in a WrappedOverscrollEffect that goes through
+ * `OverscrollEffect.node`; since our effect only implements the deprecated
+ * `effectModifier`, the rubber-band offset is never drawn unless it is attached
+ * explicitly like this. Keep both: the parameter drives applyToScroll, this
+ * Modifier draws the offset.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+fun Modifier.cupertinoOverscroll(effect: CupertinoOverscrollEffect): Modifier =
+    this.overscroll(effect)

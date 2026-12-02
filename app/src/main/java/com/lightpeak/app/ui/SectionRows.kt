@@ -67,6 +67,7 @@ fun LazySectionScope.labeledField(
     label: String,
     value: String,
     sensitive: Boolean = false,
+    placeholder: String? = null,
     onChange: (String) -> Unit,
 ) {
     item { padding ->
@@ -93,6 +94,20 @@ fun LazySectionScope.labeledField(
                     VisualTransformation.None
                 },
                 modifier = Modifier.width(FieldValueWidth),
+                decorationBox = { innerTextField ->
+                    Box(contentAlignment = Alignment.CenterEnd) {
+                        if (value.isEmpty() && placeholder != null) {
+                            CupertinoText(
+                                placeholder,
+                                style = CupertinoTheme.typography.body.copy(
+                                    textAlign = TextAlign.End,
+                                ),
+                                color = CupertinoTheme.colorScheme.secondaryLabel,
+                            )
+                        }
+                        innerTextField()
+                    }
+                },
             )
         }
     }
@@ -152,7 +167,13 @@ fun LazySectionScope.setActiveOrEditRow(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .clickable(onClick = onSetActive),
+                    // No ripple: the default indication draws a rounded
+                    // highlight box around just the two text lines.
+                    .clickable(
+                        interactionSource = null,
+                        indication = null,
+                        onClick = onSetActive,
+                    ),
             ) {
                 Row(
                     modifier = Modifier.height(20.dp),
@@ -188,7 +209,11 @@ fun LazySectionScope.setActiveOrEditRow(
             Box(
                 modifier = Modifier
                     .size(32.dp)
-                    .clickable(onClick = onEdit),
+                    .clickable(
+                        interactionSource = null,
+                        indication = null,
+                        onClick = onEdit,
+                    ),
                 contentAlignment = Alignment.CenterEnd,
             ) {
                 CupertinoSectionDefaults.LabelChevron()
@@ -220,21 +245,6 @@ fun LazySectionScope.selectableRow(
             }
             CupertinoCheckBox(checked = checked, onCheckedChange = null)
         }
-    }
-}
-
-/** A small grey hint row, e.g. form guidance under a section title. */
-@OptIn(ExperimentalCupertinoApi::class)
-fun LazySectionScope.hintRow(text: String) {
-    item { padding ->
-        CupertinoText(
-            text = text,
-            modifier = Modifier.padding(padding),
-            style = CupertinoTheme.typography.body.copy(
-                fontSize = CupertinoTheme.typography.body.fontSize * 2f / 3f,
-            ),
-            color = CupertinoTheme.colorScheme.secondaryLabel,
-        )
     }
 }
 
