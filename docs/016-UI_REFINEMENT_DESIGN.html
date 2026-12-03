@@ -151,23 +151,27 @@
 │ &lt; Back   DNS Preset      Save            │
 ├──────────────────────────────────────────┤
 │ ┌──────────────────────────────────────┐ │
-│ │ [ +  Add Custom DNS Provider ]       │ │
+│ │ [ +  Add Custom DNS Provider ]   &gt;   │ │
 │ └──────────────────────────────────────┘ │
-│ ── Choose One ────────────────────────── │
+│ ── Built-in ──────────────────────────── │
 │ ┌──────────────────────────────────────┐ │
 │ │ System                          [v]  │ │
 │ │ Ali DNS                              │ │
 │ │ Ali DoH                              │ │
 │ │ Cloudflare                           │ │
 │ │ Cloudflare DoH                       │ │
-│ │ My DoH (doh.example)                 │ │
+│ └──────────────────────────────────────┘ │
+│ ── Custom ────────────────────────────── │
+│ ┌──────────────────────────────────────┐ │
+│ │ My DoH (2 addresses)   [v] &gt;         │ │
+│ │ My DNS (1 address)         &gt;         │ │
 │ └──────────────────────────────────────┘ │
 └──────────────────────────────────────────┘
 </pre>
 <h3>目标布局（自定义 DNS 服务商编辑页）</h3>
 <pre>
 ┌──────────────────────────────────────────┐
-│ &lt; Back   Add Custom DNS      Save        │
+│ &lt; Back   Edit Custom DNS   Save          │
 ├──────────────────────────────────────────┤
 │ ── Provider ──────────────────────────── │
 │ ┌──────────────────────────────────────┐ │
@@ -178,12 +182,15 @@
 │ │ Normal DNS                           │ │
 │ │ DoH                             [v]  │ │
 │ └──────────────────────────────────────┘ │
-│ ── Address ───────────────────────────── │
+│ ── Addresses ─────────────────────────── │
 │ ┌──────────────────────────────────────┐ │
 │ │ https://doh.example/dns-query        │ │
+│ │ https://dns.example/dns-query        │ │
+│ │ [ +  Add address ]                   │ │
 │ └──────────────────────────────────────┘ │
-│ Normal DNS: comma-separated IPs.         │
-│ DoH: a URL starting with https://.       │
+│ ┌──────────────────────────────────────┐ │
+│ │ Delete Provider                      │ │
+│ └──────────────────────────────────────┘ │
 └──────────────────────────────────────────┘
 </pre>
 <h3>实现要点</h3>
@@ -191,11 +198,14 @@
   <li><code>GlobalScreen.kt</code> 移除全局页「DNS 预设」入口行；在 <code>RoutePolicyScreen.kt</code> 的 <code>destMode</code> 配置区加入「DNS 预设」入口行，按 APP 模式不显示。</li>
   <li>在通用 <code>ChoicePage</code> 上方增加横条按钮；扩展 <code>ChoiceSpec</code> 支持可选的顶部动作与底部说明。</li>
   <li>新建页填写名称、类型（普通 DNS / DoH）与地址：普通 DNS 为 IP（可多个），DoH 为 <code>https://</code> 开头的 URL。</li>
-  <li>底层 <code>gobridge/dns.go</code> 已支持 <code>custom</code> 预设与 <code>dnsCustom</code>，Kotlin 模型也已有对应字段，无需改配置结构。</li>
+  <li>底层 <code>gobridge/dns.go</code> 已有 <code>custom</code> / <code>dnsCustom</code>；按确认方案自定义记录要存入配置文件的单独小节，需在配置模型新增该小节并让 <code>buildDNSConfig</code> 按选中服务商读取多地址。</li>
 </ul>
-<h3>待确认</h3>
+<h3>已确认</h3>
 <ul>
-  <li>横条按钮样式与跳转方式；一个服务商允许单地址还是多地址；多条自定义记录如何存储；是否支持编辑删除；路由策略页内「DNS 预设」行的显示文本。</li>
+  <li>横条按钮右侧带箭头：点箭头进编辑页，点左侧设为当前选中的 DNS 服务；</li>
+  <li>一个自定义服务商允许多地址；自定义记录存入配置文件单独小节；</li>
+  <li>自定义服务商支持编辑与删除；内置预设不支持编辑删除，并单独分组显示；</li>
+  <li>路由策略页「DNS 预设」行显示当前激活的 DNS 服务名称。</li>
 </ul>
 
 <h2>4. 订阅分组：未分组置顶 + 拖动改变分组顺序</h2>
@@ -222,9 +232,9 @@
 <div class="note">
   <strong>难度提示：</strong>compose-cupertino 的 <code>section { link }</code> DSL 不提供拖拽重排能力，需要在 <code>LazyColumn</code> 上自行实现长按拖动与位移动画（或引入 reorderable 方案），并保持 cupertino 外观与触感反馈一致。动工前应先验证可行性。
 </div>
-<h3>待确认</h3>
+<h3>已确认</h3>
 <ul>
-  <li>排序随右上角「保存」统一提交还是即时生效；服务器列表是否完全沿用筛选页顺序。</li>
+  <li>「未分组」固定第一位、不可拖动；排序随右上角「保存」统一提交；服务器列表页完全沿用筛选页的分组顺序。</li>
 </ul>
 
 <h2>5. 订阅编辑页：按钮合并为一组</h2>
