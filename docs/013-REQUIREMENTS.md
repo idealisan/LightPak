@@ -221,10 +221,10 @@
 - `PolicyEditScreen` 顶部有一个独立 `item` 渲染灰色小字提示文本（`EditScreens.kt:423`），其下才是 `section(title = { "规则信息" })`，内含类型 / 值 / 动作 / 错误（`EditScreens.kt:433`）；
 - 提示文本较长，放到标题位置后需兼顾 `sectionTitle()` 样式与换行，保持 iOS 分组列表外观。
 
-### 待确认
+### 已确认的决策
 
-- 提示文本作为 section 标题时，沿用 `sectionTitle()` 样式还是保留原来的小号灰字；
-- 标题换行后，section 内第一行与标题的间距是否需要调整。
+- 提示文本作为 section 标题时沿用 `sectionTitle()` 样式；
+- 标题换行后，section 内第一行与标题用默认行间距，不额外调整。
 
 ## 类型选择页增加写法与规则说明
 
