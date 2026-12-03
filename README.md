@@ -82,8 +82,8 @@ export LP_KEY_PASSWORD=...
 发布流程：
 
 ```bash
-git tag v0.3.1
-git push origin v0.3.1
+git tag v0.4.0
+git push origin v0.4.0
 ```
 
 ## 测试
