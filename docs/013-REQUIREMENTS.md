@@ -154,14 +154,13 @@
 ### 现状（实现参考）
 
 - `AppEntry` 目前只有 `label` / `packageName` 两个字段，没有图标；
-- 应用列表通过 `PackageManager.queryIntentActivities(CATEGORY_LAUNCHER)` 加载，按 `label` 排序，系统应用与第三方应用混在同一个 section 里；
+- 应用列表通过 `PackageManager.queryIntentActivities(CATEGORY_LAUNCHER)` 加载，按 `label` 排序，系统应用与第三方应用混在同一个 section 里；该方式会漏掉无 launcher 入口的应用，需改为枚举全部已安装应用；
 - 行组件 `selectableRow` 当前以 `title = label`、`caption = packageName` 渲染，caption 使用组件默认色，未显式设为浅灰；
 - 全局页入口行由 `GlobalScreen.kt` 的 `routeModeSummary(mode)` 生成 caption，当前只接收 `mode`，返回固定文本（如「按 APP 白名单」），拿不到白/黑名单数量，需把配置一起传入。
 
 ### 待确认
 
 - 「系统内置应用」的判定口径：是否用 `ApplicationInfo.FLAG_SYSTEM`，被用户更新过的系统应用（`FLAG_UPDATED_SYSTEM_APP`）算哪一类；
-- 系统应用是否仍限定在有启动入口（launcher）的应用范围内，还是要列出所有系统包（含无图标、无启动入口的）；
 - 搜索状态下是否保留「第三方 / 系统内置」分组，还是合并为单一结果列表；
 - 分组内排序规则（沿用按 `label` 排序，还是按包名）；
 - 无图标应用的占位处理，以及图标尺寸与当前行高的适配。
@@ -169,7 +168,8 @@
 ### 已确认的决策
 
 - 数量显示格式：括号内只写一个数字，如「按 APP 白名单（12）」，不加中文量词；
-- 系统内置应用分组里勾选的项计入总数，与第三方应用合并计算。
+- 系统内置应用分组里勾选的项计入总数，与第三方应用合并计算；
+- 应用范围**不限于有 launcher 入口的应用**：没有 GUI 的、以及其他所有已安装应用都要计入；加载方式从 `CATEGORY_LAUNCHER` 改为枚举全部已安装应用。
 
 ## DNS 预设：入口移入路由策略页 + 自定义 DNS 服务商（普通 DNS / DoH）
 

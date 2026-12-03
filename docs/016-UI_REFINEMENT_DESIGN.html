@@ -85,10 +85,10 @@
 +------------------------------------------------------+
 | Route Mode                                           |
 +------------------------------------------------------+
-| Dest Whitelist           [v]                       &gt; |
-| Dest Blacklist                                     &gt; |
-| App Whitelist                                      &gt; |
-| App Blacklist                                      &gt; |
+| Dest Whitelist                                   [v] |
+| Dest Blacklist                                       |
+| App Whitelist                                        |
+| App Blacklist                                        |
 +------------------------------------------------------+
 | Target Address Config                                |
 +------------------------------------------------------+
@@ -108,33 +108,37 @@
 +------------------------------------------------------+
 | Route Mode                                           |
 +------------------------------------------------------+
-| Dest Whitelist                                     &gt; |
-| Dest Blacklist                                     &gt; |
-| App Whitelist            [v]                       &gt; |
-| App Blacklist                                      &gt; |
+| Dest Whitelist                                       |
+| Dest Blacklist                                       |
+| App Whitelist                                    [v] |
+| App Blacklist                                        |
 +------------------------------------------------------+
 | App Whitelist (12)                                   |
 +------------------------------------------------------+
-| [icon] App Name          [v]                       &gt; |
+| [icon] App Name                                  [v] |
 |           com.example.app                            |
-| [icon] Another App       [ ]                       &gt; |
+| [icon] Another App                               [ ] |
 |           com.example.another                        |
 +------------------------------------------------------+
 | System Apps                                          |
 +------------------------------------------------------+
-| [icon] System App        [v]                       &gt; |
+| [icon] System App                                [v] |
 |           com.android.system                         |
 +------------------------------------------------------+
 </pre>
 <h3>实现要点</h3>
 <ul>
-  <li><code>AppEntry</code> 增加图标字段，用 <code>PackageManager</code> 加载应用图标；无图标时给占位。</li>
+  <li><code>AppEntry</code> 增加图标字段；应用列表改为枚举全部已安装应用（含无 launcher 入口、无 GUI 的），用 <code>PackageManager</code> 加载图标，无图标给占位。</li>
   <li>包名 <code>caption</code> 显式使用 <code>CupertinoTheme.colorScheme.secondaryLabel</code>，与名称形成层级。</li>
   <li>列表末尾新增独立 section 展示系统内置应用；本页所有右侧勾统一为 <code>CupertinoIcons.Outlined.Checkmark</code> + accent 色。</li>
 </ul>
+<h3>已确认</h3>
+<ul>
+  <li>应用范围不限于有 launcher 入口的应用，没有 GUI 的及其他已安装应用都要计入；加载方式从 <code>CATEGORY_LAUNCHER</code> 改为枚举全部已安装应用。</li>
+</ul>
 <h3>待确认</h3>
 <ul>
-  <li>系统应用判定口径（<code>FLAG_SYSTEM</code> / <code>FLAG_UPDATED_SYSTEM_APP</code>）、是否限于有 launcher 入口的应用、搜索时是否保留分组、组内排序规则。</li>
+  <li>系统应用判定口径（<code>FLAG_SYSTEM</code> / <code>FLAG_UPDATED_SYSTEM_APP</code>）、搜索时是否保留分组、组内排序规则。</li>
 </ul>
 
 <h2>3. 路由策略页内：DNS 预设入口与自定义 DNS 服务商</h2>
@@ -148,12 +152,12 @@
 +------------------------------------------------------+
 | Choose One                                           |
 +------------------------------------------------------+
-| System                   [v]                       &gt; |
-| Ali DNS                                            &gt; |
-| Ali DoH                                            &gt; |
-| Cloudflare                                         &gt; |
-| Cloudflare DoH                                     &gt; |
-| My DoH                   doh.example               &gt; |
+| System                                           [v] |
+| Ali DNS                                              |
+| Ali DoH                                              |
+| Cloudflare                                           |
+| Cloudflare DoH                                       |
+| My DoH (doh.example)                                 |
 +------------------------------------------------------+
 </pre>
 <h3>实现要点</h3>
@@ -174,11 +178,11 @@
 +------------------------------------------------------+
 | &lt; Back   Group Filter   Save                         |
 +------------------------------------------------------+
-| Ungrouped                [v] pinned                &gt; |
+| Ungrouped (pinned)                               [v] |
 +------------------------------------------------------+
-| ||| Subscription A       [v]                       &gt; |
-| ||| Subscription B       [ ]                       &gt; |
-| ||| Subscription C       [v]                       &gt; |
+| ||| Subscription A                               [v] |
+| ||| Subscription B                               [ ] |
+| ||| Subscription C                               [v] |
 +------------------------------------------------------+
 </pre>
 <h3>实现要点</h3>
@@ -263,9 +267,9 @@
 +------------------------------------------------------+
 | Choose One                                           |
 +------------------------------------------------------+
-| Domain (with subdomains) [v]                       &gt; |
-| Domain (exact)                                     &gt; |
-| IP / CIDR                                          &gt; |
+| Domain (with subdomains)                         [v] |
+| Domain (exact)                                       |
+| IP / CIDR                                            |
 +------------------------------------------------------+
 | Domain (with subdomains): example.com matches        |
 | example.com and all its subdomains.                  |
