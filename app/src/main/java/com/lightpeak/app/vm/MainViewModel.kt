@@ -580,7 +580,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun addSubscription(name: String, url: String) {
-        val sub = SubscriptionConfig(id = newId(), name = name, url = url)
+        val sub = SubscriptionConfig(
+            id = newId(),
+            name = name,
+            url = url,
+            createdAt = System.currentTimeMillis(),
+        )
         // AC: a newly added subscription is checked in the group filter by
         // default, otherwise its nodes never appear in the server list.
         write {

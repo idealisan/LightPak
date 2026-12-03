@@ -14,7 +14,7 @@ import androidx.room.TypeConverters
         VisibleGroupEntity::class,
         DnsProviderEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)

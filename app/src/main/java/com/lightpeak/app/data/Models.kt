@@ -108,6 +108,7 @@ data class SubscriptionConfig(
     val id: String = "",
     val name: String = "",
     val url: String = "",
+    @SerialName("createdAt") val createdAt: Long = 0,
     @SerialName("updatedAt") val updatedAt: Long = 0,
     @SerialName("serverCount") val serverCount: Int = 0,
     @SerialName("lastError") val lastError: String = "",

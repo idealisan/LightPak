@@ -33,3 +33,16 @@
 - **内容**：通过「新增订阅」创建一个订阅后，它必须默认出现在订阅分组筛选页的已勾选列表中，否则该订阅的节点在服务器列表里不可见。
 - **实现**：`MainViewModel.addSubscription()` 在 upsert 新订阅后，把新订阅 id 加入 `visibleGroups`（基于 `freshConfig()` 最新快照）。
 - **注意**：此前该逻辑在 ViewModel 大修时被覆盖丢失，已恢复；禁止再省略这一步。
+
+---
+
+## AC 3：订阅列表按创建顺序排列（最新在最下）
+
+- **提出时间**：2026-12-03
+- **内容**：订阅列表按**创建时间正序**排列，最早创建的在最上，**最新创建的在最下**。不要按名称字典序。
+- **实现**：
+  - `SubscriptionConfig` / `SubscriptionEntity` 增加 `createdAt: Long`；
+  - `MainViewModel.addSubscription()` 创建时写入 `System.currentTimeMillis()`；
+  - `SubscriptionDao.observeAll()/getAll()` 用 `ORDER BY createdAt ASC, name ASC`；
+  - `AppDatabase` 版本升到 2（内测阶段允许重建，不做迁移）。
+- **注意**：曾有 `ORDER BY name ASC` 导致按名称字典序排列，新订阅位置随机；禁止改回名称排序。

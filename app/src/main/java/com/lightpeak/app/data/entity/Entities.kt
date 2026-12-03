@@ -45,6 +45,7 @@ data class SubscriptionEntity(
     @PrimaryKey val id: String,
     val name: String = "",
     val url: String = "",
+    val createdAt: Long = 0,
     val updatedAt: Long = 0,
     val serverCount: Int = 0,
     val lastError: String = "",

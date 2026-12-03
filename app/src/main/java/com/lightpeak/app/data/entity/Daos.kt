@@ -44,10 +44,11 @@ interface GlobalConfigDao {
 
 @Dao
 interface SubscriptionDao {
-    @Query("SELECT * FROM subscriptions ORDER BY name ASC")
+    // Creation order: oldest first, newest last (user requirement).
+    @Query("SELECT * FROM subscriptions ORDER BY createdAt ASC, name ASC")
     fun observeAll(): Flow<List<SubscriptionEntity>>
 
-    @Query("SELECT * FROM subscriptions ORDER BY name ASC")
+    @Query("SELECT * FROM subscriptions ORDER BY createdAt ASC, name ASC")
     suspend fun getAll(): List<SubscriptionEntity>
 
     @Query("SELECT * FROM subscriptions WHERE id = :id")
