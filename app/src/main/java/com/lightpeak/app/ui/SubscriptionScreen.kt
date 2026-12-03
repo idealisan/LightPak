@@ -100,9 +100,9 @@ fun SubscriptionScreen(
             } else {
                 subscriptions.forEach { sub ->
                     val captionText = if (sub.lastError.isNotBlank()) {
-                        "错误：${sanitizeImportedError(sub.lastError)}"
+                        "错误：${sub.lastError}"
                     } else {
-                        "${sub.serverCount} 个节点 · ${redactSubscriptionUrl(sub.url)}"
+                        "${sub.serverCount} 个节点 · ${sub.url.ifBlank { "未设置地址" }}"
                     }
                     if (selectionMode) {
                         selectableRow(
@@ -127,17 +127,4 @@ fun SubscriptionScreen(
             }
         }
     }
-}
-
-private fun sanitizeImportedError(raw: String): String =
-    raw.replace(Regex("(https?)://[^\\s，,;；]+")) { match ->
-        runCatching { redactSubscriptionUrl(match.value) }.getOrDefault("已脱敏地址")
-    }
-
-fun redactSubscriptionUrl(raw: String): String {
-    if (raw.isBlank()) return "未设置地址"
-    return runCatching {
-        val url = java.net.URL(raw)
-        listOf(url.protocol, "://", url.host).joinToString("")
-    }.getOrDefault("无效地址")
 }
