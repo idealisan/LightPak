@@ -63,11 +63,6 @@ fun SubscriptionScreen(
                         selectedIds = emptySet()
                     })
                     add(MenuActionSpec("更新全部订阅") { vm.refreshAllSubscriptions() })
-                    add(MenuActionSpec("粘贴订阅内容") {
-                        clipboard.getText()?.text?.let { text ->
-                            if (text.isNotBlank()) vm.importText(text)
-                        }
-                    })
                     add(MenuActionSpec("粘贴订阅地址") {
                         clipboard.getText()?.text?.let { text ->
                             if (text.isNotBlank()) vm.addSubscription("新订阅", text.trim())

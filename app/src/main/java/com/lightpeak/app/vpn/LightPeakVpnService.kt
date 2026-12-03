@@ -92,7 +92,7 @@ class LightPeakVpnService : VpnService() {
      * requested inbounds.
      */
     private fun reconcile() {
-        val config = ConfigRepository(this).load()
+        val config = ConfigRepository(this).currentConfig()
         val wantVpn = config.global.tunEnabled
         val wantProxy = config.global.proxyEnabled
         val wantSpeed = config.global.speedNotification

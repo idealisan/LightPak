@@ -22,8 +22,6 @@ data class AppConfig(
     @SerialName("domainResolution") val domainResolution: String = "none",
     @SerialName("appWhitelist") val appWhitelist: Set<String> = emptySet(),
     @SerialName("appBlacklist") val appBlacklist: Set<String> = emptySet(),
-    // Subscription group display order (subscription ids). UNGROUPED is always first and not stored here.
-    @SerialName("groupOrder") val groupOrder: List<String> = emptyList(),
 )
 
 const val UNGROUPED_GROUP = "__ungrouped__"

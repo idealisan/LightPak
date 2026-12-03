@@ -3,6 +3,7 @@ plugins {
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.ksp)
 }
 
 // 双架构：默认 arm64-v8a；x86_64 用 -Plightpeak.abi=x86_64
@@ -65,6 +66,10 @@ android {
         buildConfig = true
     }
 
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
+
     packaging {
         // true = 压缩 so、安装时解压到 app-private 目录；libgojni.so 较大，实测 APK 从 72MB 降到 29MB。
         jniLibs {
@@ -98,7 +103,15 @@ dependencies {
     val xrayAar = if (buildAbi == "x86_64") "libs/xray-x86_64.aar" else "libs/xray.aar"
     implementation(files(xrayAar))
 
+    // Room（Kotlin 2.x 推荐 KSP，Room 2.7 要求 KSP2）
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
+    ksp(libs.androidx.room.compiler)
+
     testImplementation(libs.junit)
+    testImplementation(libs.androidx.room.testing)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.robolectric)
 }
 
 

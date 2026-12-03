@@ -1,212 +1,521 @@
 package com.lightpeak.app.data
 
 import android.content.Context
-import kotlinx.serialization.SerializationException
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.Json
-import java.io.File
+import androidx.room.Room
+import androidx.room.withTransaction
+import com.lightpeak.app.data.entity.AppDatabase
+import com.lightpeak.app.data.entity.DnsProviderEntity
+import com.lightpeak.app.data.entity.GlobalConfigEntity
+import com.lightpeak.app.data.entity.PolicyEntity
+import com.lightpeak.app.data.entity.ServerEntity
+import com.lightpeak.app.data.entity.ServerResultEntity
+import com.lightpeak.app.data.entity.SubscriptionEntity
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 /**
- * Persists the app config in app-private storage. Never touches user-visible
- * paths; the desktop ~/sunray.json rule does not apply on Android.
+ * 全局配置单行表的完整快照。
+ *
+ * GlobalConfig 领域模型保持不变（顶层 JSON 形状是导出与 gobridge 契约的一部分），
+ * 但 activeId / routeMode / domainResolution / appWhitelist / appBlacklist 这些
+ * AppConfig 顶层字段落在这张单行表里；GlobalState 只是存储层与领域层之间的 DTO。
  */
-class ConfigRepository(private val context: Context) {
-    private val file = File(context.filesDir, "lightpeak.json")
-    private val json = Json {
-        ignoreUnknownKeys = true
-        // sun-ray(Go) 把 nil slice 序列化成 null（例如没有节点时 "servers": null）。
-        // 不开启此开关会让整份 sunray.json 解析失败，进而永久阻塞保存。
-        coerceInputValues = true
-        prettyPrint = true
-        encodeDefaults = true
-    }
+internal data class GlobalState(
+    val global: GlobalConfig = GlobalConfig(),
+    val activeId: String = "",
+    val routeMode: String = "dest-whitelist",
+    val domainResolution: String = "none",
+    val appWhitelist: Set<String> = emptySet(),
+    val appBlacklist: Set<String> = emptySet(),
+)
 
-    @Volatile
-    var lastError: String? = null
-        private set
+/**
+ * 存储层契约：每组实体一个 Flow，写入按表拆分。
+ *
+ * 1. Repository 单测可以完全跑在 JVM 上（FakeConfigStore），无需 Room / Robolectric；
+ * 2. Entity <-> 领域模型的映射集中在 [RoomConfigStore] 一个地方；
+ * 3. app 级字段用单列写方法，避免为了改一个字段重写整行。
+ */
+internal interface ConfigStore {
+    /** One-shot snapshot for service-layer callers that cannot collect a Flow. */
+    suspend fun snapshot(): AppConfig
+    fun observeState(): Flow<GlobalState>
+    fun observeServers(): Flow<List<ServerConfig>>
+    fun observeSubscriptions(): Flow<List<SubscriptionConfig>>
+    fun observeResults(): Flow<Map<String, ServerResult>>
+    fun observeVisibleGroups(): Flow<Set<String>>
+    fun observePolicies(): Flow<List<PolicyConfig>>
+    fun observeDnsProviders(): Flow<List<DnsProviderConfig>>
 
-    /** 解析或读取失败时置位：此后任何 save() 都必须拒绝写盘，避免覆盖原文件。 */
-    private var persistBlocked = false
+    /** 单事务读改写 global_config 单行（仅用于 updateGlobal）。 */
+    suspend fun updateState(block: (GlobalState) -> GlobalState)
+    suspend fun setActive(id: String)
+    suspend fun setRouteMode(mode: String)
+    suspend fun setDomainResolution(value: String)
+    suspend fun setAppWhitelist(packages: Set<String>)
+    suspend fun setAppBlacklist(packages: Set<String>)
+    suspend fun upsertServer(server: ServerConfig)
+    suspend fun deleteServers(ids: Set<String>)
+    suspend fun upsertSubscription(sub: SubscriptionConfig)
+    /** 单事务：删订阅，服务器与结果由 Room 外键 CASCADE 清理。 */
+    suspend fun deleteSubscriptions(ids: Set<String>)
+    suspend fun setVisibleGroups(ids: Set<String>)
+    /** 单事务：清空后按入参顺序重建。 */
+    suspend fun replacePolicies(list: List<PolicyConfig>)
+    /** 仅 upsert 传入 key，不清空其它节点的测速结果。 */
+    suspend fun updateResults(map: Map<String, ServerResult>)
+    suspend fun upsertDnsProvider(p: DnsProviderConfig)
+    suspend fun deleteDnsProvider(id: String)
+}
 
-    @Synchronized
-    fun load(): AppConfig {
-        lastError = null
-        persistBlocked = false
-        if (!file.exists()) return defaultConfig()
-        val loaded = try {
-            json.decodeFromString<AppConfig>(file.readText())
-        } catch (e: SerializationException) {
-            persistBlocked = true
-            lastError = "配置解析失败，原文件已保留：${e.message}"
-            return defaultConfig()
-        } catch (e: Exception) {
-            persistBlocked = true
-            lastError = "配置读取失败，原文件已保留：${e.message}"
-            return defaultConfig()
-        }
-        return normalize(loaded)
-    }
+/**
+ * 领域化配置仓库。
+ *
+ * - 不做旧 JSON 读取、数据迁移、外部导入；首次启动各表为空，全局行使用 [GlobalState] 默认值；
+ * - 所有写在 [io] 上执行，返回 [Result]（异常包装而非抛出）；
+ * - 导出/分享逻辑不属于本类，由 ViewModel 层负责。
+ */
+class ConfigRepository internal constructor(
+    private val store: ConfigStore,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+) {
+    constructor(context: Context) : this(
+        store = RoomConfigStore(context.applicationContext),
+        io = Dispatchers.IO,
+    )
 
     /**
-     * 兼容旧版本与外部导入的配置：
-     * - 空白 VLESS 节点迁移成直连节点，否则内核无法启动；
-     * - 缺失/重复的 id 补全，否则按 id 的增删改会互相覆盖；
-     * - activeId 必须指向存在的节点；
-     * - visibleGroups 强制包含 UNGROUPED_GROUP，并剔除已不存在的订阅分组 id；
-     * - routeMode / domainResolution 非法值回退到默认值；
-     * - domainResolution 同步到 global.domainStrategy，供未改动的 gobridge 使用。
+     * Synchronous snapshot for service-layer callers that cannot collect a Flow.
+     * Must not be called on the main thread.
      */
-    private fun normalize(config: AppConfig): AppConfig {
-        // 与 gobridge/protocols.go 中 needsAddr=true 的协议保持一致：
-        // blackhole/dns/loopback/freedom 本来就允许地址为空，不能被误改成直连。
-        val addressRequired = setOf(
-            "vless", "vmess", "trojan", "shadowsocks", "socks", "http",
-            "wireguard", "hysteria", "masque",
-        )
-        val usedServerIds = HashSet<String>()
-        val servers = config.servers.map { server ->
-            val migrated = if (server.address.isBlank() && server.protocol in addressRequired) {
-                server.copy(
-                    name = server.name.ifBlank { "直连" },
-                    protocol = "freedom",
-                    port = "443",
-                )
-            } else {
-                server
-            }
-            val id = uniqueId(migrated.id, usedServerIds)
-            migrated.copy(id = id)
+    fun currentConfig(): AppConfig = runBlocking(io) { store.snapshot() }
+
+    /** 多表聚合：任一表变化都发出一份完整的 AppConfig。 */
+    fun observeConfig(): Flow<AppConfig> {
+        val core = combine(
+            store.observeState(),
+            store.observeServers(),
+            store.observeSubscriptions(),
+            store.observeResults(),
+        ) { state, servers, subscriptions, results ->
+            Core(state, servers, subscriptions, results)
         }
-        val usedSubscriptionIds = HashSet<String>()
-        val subscriptions = config.subscriptions.map { sub ->
-            sub.copy(id = uniqueId(sub.id, usedSubscriptionIds))
+        val extras = combine(
+            store.observeVisibleGroups(),
+            store.observePolicies(),
+            store.observeDnsProviders(),
+        ) { groups, policies, dnsProviders ->
+            Extras(groups, policies, dnsProviders)
         }
-        val activeId = if (servers.any { it.id == config.activeId }) {
-            config.activeId
-        } else {
-            servers.firstOrNull()?.id ?: ""
-        }
-        // 分组筛选：未分组始终可见；订阅分组 id 以 normalize 后的订阅列表为准，
-        // 避免外部导入或订阅删除后残留失效 id。
-        val subscriptionIds = subscriptions.map { it.id }.toSet()
-        val visibleGroups = config.visibleGroups
-            .filter { it == UNGROUPED_GROUP || it in subscriptionIds }
-            .toSet() + UNGROUPED_GROUP
-        val routeMode = if (config.routeMode in VALID_ROUTE_MODES) {
-            config.routeMode
-        } else {
-            DEFAULT_ROUTE_MODE
-        }
-        val domainResolution = if (config.domainResolution in VALID_DOMAIN_RESOLUTIONS) {
-            config.domainResolution
-        } else {
-            DEFAULT_DOMAIN_RESOLUTION
-        }
-        // 新 UI 用 domainResolution（不做解析 / 尝试解析为 IP），gobridge 仍读
-        // global.domainStrategy（asis / IPIfNonMatch）。在 Kotlin 侧同步，避免改
-        // 预构建 AAR；domainResolution 是唯一来源，非法值已回退为 none。
-        val global = config.global.copy(
-            domainStrategy = if (domainResolution == "resolve") "ipifnonmatch" else "asis",
-        )
-        return config.copy(
-            global = global,
-            servers = servers,
-            subscriptions = subscriptions,
-            activeId = activeId,
-            visibleGroups = visibleGroups,
-            routeMode = routeMode,
-            domainResolution = domainResolution,
-        )
+        return combine(core, extras) { c, e -> assemble(c, e) }
     }
 
-    companion object {
-        private const val DEFAULT_ROUTE_MODE = "dest-whitelist"
-        private const val DEFAULT_DOMAIN_RESOLUTION = "none"
-        private val VALID_ROUTE_MODES = setOf(
-            "dest-whitelist", "dest-blacklist", "app-whitelist", "app-blacklist",
-        )
-        private val VALID_DOMAIN_RESOLUTIONS = setOf("none", "resolve")
+    private fun assemble(c: Core, e: Extras): AppConfig = AppConfig(
+        global = c.state.global.copy(policies = e.policies, dnsProviders = e.dnsProviders),
+        servers = c.servers,
+        subscriptions = c.subscriptions,
+        activeId = c.state.activeId,
+        results = c.results,
+        // 未分组始终可见；visible_groups 表只存被勾选的订阅分组。
+        visibleGroups = e.groups + UNGROUPED_GROUP,
+        routeMode = c.state.routeMode,
+        domainResolution = c.state.domainResolution,
+        appWhitelist = c.state.appWhitelist,
+        appBlacklist = c.state.appBlacklist,
+    )
+
+    suspend fun updateGlobal(block: (GlobalConfig) -> GlobalConfig): Result<Unit> = write {
+        store.updateState { state -> state.copy(global = block(state.global)) }
     }
 
-    /** 空 id 或重复 id 都换成新的，保证列表内 id 唯一。 */
-    private fun uniqueId(candidate: String, used: MutableSet<String>): String {
-        val trimmed = candidate.trim()
-        if (trimmed.isNotEmpty() && used.add(trimmed)) return trimmed
-        while (true) {
-            val fresh = newId()
-            if (used.add(fresh)) return fresh
-        }
+    suspend fun setActive(id: String): Result<Unit> = write { store.setActive(id) }
+
+    suspend fun setRouteMode(mode: String): Result<Unit> = write { store.setRouteMode(mode) }
+
+    /** 只写 domainResolution 列；domainStrategy 由 ViewModel 的独立写路径负责。 */
+    suspend fun setDomainResolution(value: String): Result<Unit> = write {
+        store.setDomainResolution(value)
     }
 
-    @Synchronized
-    fun save(config: AppConfig): Boolean {
-        if (persistBlocked) {
-            // 原文件不可解析；lastError 已由 load() 填好，绝不覆盖用户数据。
-            return false
-        }
-        // 先读原文件并合并出完整内容。读/合并失败一律置位并拒绝写盘，
-        // 防止把无法解析（可能含未知字段）的原文件覆盖掉。
-        val original = try {
-            if (file.exists()) file.readText() else null
-        } catch (e: Exception) {
-            persistBlocked = true
-            lastError = "配置读取失败，原文件已保留：${e.message}"
-            return false
-        }
-        val updated = try {
-            json.encodeToString(config)
-        } catch (e: Exception) {
-            lastError = "配置序列化失败：${e.message}"
-            return false
-        }
-        val content = try {
-            if (original != null) mergePreservingUnknown(original, updated) else updated
-        } catch (e: Exception) {
-            persistBlocked = true
-            lastError = "配置合并失败，原文件已保留：${e.message}"
-            return false
-        }
-        // 独立临时文件，避免并发保存争用同一个 .tmp；renameTo 在 Android 上是原子替换。
-        return try {
-            val tmp = File.createTempFile("lightpeak-", ".tmp", context.filesDir)
-            tmp.writeText(content)
-            val ok = tmp.renameTo(file)
-            if (ok) {
-                lastError = null
-            } else {
-                tmp.delete()
-                lastError = "配置保存失败：无法替换原文件"
-            }
-            ok
-        } catch (e: Exception) {
-            lastError = "配置保存失败：${e.message}"
-            false
-        }
+    suspend fun setAppWhitelist(packages: Set<String>): Result<Unit> = write {
+        store.setAppWhitelist(packages)
     }
 
-    private fun mergePreservingUnknown(original: String, updated: String): String {
-        val base = json.parseToJsonElement(original) as? JsonObject
-            ?: throw SerializationException("原配置不是 JSON 对象")
-        val patch = json.parseToJsonElement(updated) as? JsonObject
-            ?: throw SerializationException("新配置不是 JSON 对象")
-        fun merge(b: JsonObject, p: JsonObject): JsonObject = JsonObject(buildMap {
-            putAll(b)
-            p.forEach { (key, value) ->
-                val old = b[key]
-                // results 是以节点 id 为键的 Map，必须整体替换；深合并会让已删除节点的
-                // 测试结果一直残留在文件里。其它对象（尤其 global）深合并以保留未知字段。
-                val merged = if (key != "results" && old is JsonObject && value is JsonObject) {
-                    merge(old, value)
-                } else {
-                    value
-                }
-                put(key, merged)
-            }
-        })
-        return json.encodeToString(merge(base, patch))
+    suspend fun setAppBlacklist(packages: Set<String>): Result<Unit> = write {
+        store.setAppBlacklist(packages)
     }
 
-    /** Fresh installs start completely empty; the first added node becomes active. */
-    private fun defaultConfig(): AppConfig = AppConfig()
+    suspend fun upsertServer(server: ServerConfig): Result<Unit> = write {
+        store.upsertServer(server)
+    }
+
+    suspend fun deleteServers(ids: Set<String>): Result<Unit> = write {
+        store.deleteServers(ids)
+    }
+
+    suspend fun upsertSubscription(sub: SubscriptionConfig): Result<Unit> = write {
+        store.upsertSubscription(sub)
+    }
+
+    suspend fun deleteSubscriptions(ids: Set<String>): Result<Unit> = write {
+        store.deleteSubscriptions(ids)
+    }
+
+    suspend fun setVisibleGroups(ids: Set<String>): Result<Unit> = write {
+        // 表里只存订阅分组；UNGROUPED 在读取侧注入。
+        store.setVisibleGroups(ids - UNGROUPED_GROUP)
+    }
+
+    suspend fun replacePolicies(list: List<PolicyConfig>): Result<Unit> = write {
+        store.replacePolicies(list)
+    }
+
+    suspend fun updateResults(map: Map<String, ServerResult>): Result<Unit> = write {
+        store.updateResults(map)
+    }
+
+    suspend fun upsertDnsProvider(p: DnsProviderConfig): Result<Unit> = write {
+        store.upsertDnsProvider(p)
+    }
+
+    suspend fun deleteDnsProvider(id: String): Result<Unit> = write {
+        store.deleteDnsProvider(id)
+    }
+
+    private suspend fun write(action: suspend () -> Unit): Result<Unit> =
+        runCatching { withContext(io) { action() } }
+
+    private data class Core(
+        val state: GlobalState,
+        val servers: List<ServerConfig>,
+        val subscriptions: List<SubscriptionConfig>,
+        val results: Map<String, ServerResult>,
+    )
+
+    private data class Extras(
+        val groups: Set<String>,
+        val policies: List<PolicyConfig>,
+        val dnsProviders: List<DnsProviderConfig>,
+    )
 }
+
+/** Room 实现：DAO 的 Flow<Entity> 映射成领域模型，写在 Dispatchers.IO 上由 Repository 保证。 */
+private class RoomConfigStore(context: Context) : ConfigStore {
+    private val db = Room.databaseBuilder(context, AppDatabase::class.java, "lightpeak.db")
+        // 内测阶段允许丢数据：DB 损坏/版本冲突时重建，不做迁移。
+        .fallbackToDestructiveMigration(dropAllTables = true)
+        .build()
+
+    private val globalDao = db.globalConfigDao()
+    private val subscriptionDao = db.subscriptionDao()
+    private val serverDao = db.serverDao()
+    private val policyDao = db.policyDao()
+    private val resultDao = db.serverResultDao()
+    private val groupDao = db.visibleGroupDao()
+    private val dnsDao = db.dnsProviderDao()
+
+    override suspend fun snapshot(): AppConfig {
+        val state = globalDao.get()?.toGlobalState() ?: GlobalState()
+        return AppConfig(
+            global = state.global.copy(
+                policies = policyDao.getAll().map { it.toModel() },
+                dnsProviders = dnsDao.getAll().map { it.toModel() },
+            ),
+            servers = serverDao.getAll().map { it.toModel() },
+            subscriptions = subscriptionDao.getAll().map { it.toModel() },
+            activeId = state.activeId,
+            results = resultDao.getAll().associate { it.serverId to it.toModel() },
+            visibleGroups = groupDao.getAll().toSet() + UNGROUPED_GROUP,
+            routeMode = state.routeMode,
+            domainResolution = state.domainResolution,
+            appWhitelist = state.appWhitelist,
+            appBlacklist = state.appBlacklist,
+        )
+    }
+
+    override fun observeState(): Flow<GlobalState> =
+        globalDao.observe().map { it?.toGlobalState() ?: GlobalState() }
+
+    override fun observeServers(): Flow<List<ServerConfig>> =
+        serverDao.observeAll().map { list -> list.map { it.toModel() } }
+
+    override fun observeSubscriptions(): Flow<List<SubscriptionConfig>> =
+        subscriptionDao.observeAll().map { list -> list.map { it.toModel() } }
+
+    override fun observeResults(): Flow<Map<String, ServerResult>> =
+        resultDao.observeAll().map { list -> list.associate { it.serverId to it.toModel() } }
+
+    override fun observeVisibleGroups(): Flow<Set<String>> =
+        groupDao.observeAll().map { it.toSet() }
+
+    override fun observePolicies(): Flow<List<PolicyConfig>> =
+        policyDao.observeAll().map { list -> list.map { it.toModel() } }
+
+    override fun observeDnsProviders(): Flow<List<DnsProviderConfig>> =
+        dnsDao.observeAll().map { list -> list.map { it.toModel() } }
+
+    /** 首次启动时单行还不存在；单列 UPDATE 会静默影响 0 行，先补出默认行。 */
+    private suspend fun ensureGlobalRow() {
+        if (globalDao.get() == null) globalDao.upsert(GlobalConfigEntity())
+    }
+
+    override suspend fun updateState(block: (GlobalState) -> GlobalState) {
+        db.withTransaction {
+            val entity = globalDao.get() ?: GlobalConfigEntity()
+            globalDao.upsert(entity.withGlobalState(block(entity.toGlobalState())))
+        }
+    }
+
+    override suspend fun setActive(id: String) = db.withTransaction {
+        ensureGlobalRow()
+        globalDao.setActiveId(id)
+    }
+
+    override suspend fun setRouteMode(mode: String) = db.withTransaction {
+        ensureGlobalRow()
+        globalDao.setRouteMode(mode)
+    }
+
+    override suspend fun setDomainResolution(value: String) = db.withTransaction {
+        ensureGlobalRow()
+        globalDao.setDomainResolution(value)
+    }
+
+    override suspend fun setAppWhitelist(packages: Set<String>) = db.withTransaction {
+        ensureGlobalRow()
+        globalDao.setAppWhitelist(packages.toList())
+    }
+
+    override suspend fun setAppBlacklist(packages: Set<String>) = db.withTransaction {
+        ensureGlobalRow()
+        globalDao.setAppBlacklist(packages.toList())
+    }
+
+    override suspend fun upsertServer(server: ServerConfig) = serverDao.upsert(server.toEntity())
+
+    override suspend fun deleteServers(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        // server_results 外键 CASCADE 会一并清理。
+        db.withTransaction { serverDao.deleteByIds(ids.toList()) }
+    }
+
+    override suspend fun upsertSubscription(sub: SubscriptionConfig) =
+        subscriptionDao.upsert(sub.toEntity())
+
+    override suspend fun deleteSubscriptions(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        // subscriptions -> servers -> server_results 两级外键 CASCADE。
+        db.withTransaction { subscriptionDao.deleteByIds(ids.toList()) }
+    }
+
+    override suspend fun setVisibleGroups(ids: Set<String>) =
+        groupDao.replaceAll(ids.toList())
+
+    override suspend fun replacePolicies(list: List<PolicyConfig>) =
+        policyDao.replaceAll(list.mapIndexed { index, p ->
+            PolicyEntity(position = index, type = p.type, value = p.value, action = p.action)
+        })
+
+    override suspend fun updateResults(map: Map<String, ServerResult>) {
+        if (map.isEmpty()) return
+        resultDao.upsertAll(map.map { (id, result) ->
+            ServerResultEntity(
+                serverId = id,
+                latencyMs = result.latencyMs,
+                speedBps = result.speedBps,
+                testedAt = result.testedAt,
+            )
+        })
+    }
+
+    override suspend fun upsertDnsProvider(p: DnsProviderConfig) {
+        db.withTransaction {
+            val all = dnsDao.getAll()
+            val position = all.firstOrNull { it.id == p.id }?.position
+                ?: (all.maxOfOrNull { it.position }?.plus(1) ?: 0)
+            dnsDao.upsert(
+                DnsProviderEntity(
+                    id = p.id,
+                    position = position,
+                    name = p.name,
+                    type = p.type,
+                    addresses = p.addresses,
+                ),
+            )
+        }
+    }
+
+    override suspend fun deleteDnsProvider(id: String) = dnsDao.deleteById(id)
+}
+
+// ---- Entity <-> 领域模型映射 ----
+
+private fun GlobalConfigEntity.toGlobalState() = GlobalState(
+    global = GlobalConfig(
+        listenPort = listenPort,
+        allowLan = allowLan,
+        logLevel = logLevel,
+        proxyMode = proxyMode,
+        autoStart = autoStart,
+        envProxy = envProxy,
+        softRender = softRender,
+        touchBar = touchBar,
+        routeCn = routeCn,
+        routeAds = routeAds,
+        domainStrategy = domainStrategy,
+        dnsPreset = dnsPreset,
+        dnsCustom = dnsCustom,
+        dnsProviderId = dnsProviderId,
+        tunEnabled = tunEnabled,
+        tunName = tunName,
+        tunMtu = tunMtu,
+        tunGateway = tunGateway,
+        proxyEnabled = proxyEnabled,
+        speedNotification = speedNotification,
+    ),
+    activeId = activeId,
+    routeMode = routeMode,
+    domainResolution = domainResolution,
+    appWhitelist = appWhitelist.toSet(),
+    appBlacklist = appBlacklist.toSet(),
+)
+
+private fun GlobalConfigEntity.withGlobalState(state: GlobalState) = copy(
+    listenPort = state.global.listenPort,
+    allowLan = state.global.allowLan,
+    logLevel = state.global.logLevel,
+    proxyMode = state.global.proxyMode,
+    autoStart = state.global.autoStart,
+    envProxy = state.global.envProxy,
+    softRender = state.global.softRender,
+    touchBar = state.global.touchBar,
+    routeCn = state.global.routeCn,
+    routeAds = state.global.routeAds,
+    domainStrategy = state.global.domainStrategy,
+    dnsPreset = state.global.dnsPreset,
+    dnsCustom = state.global.dnsCustom,
+    dnsProviderId = state.global.dnsProviderId,
+    tunEnabled = state.global.tunEnabled,
+    tunName = state.global.tunName,
+    tunMtu = state.global.tunMtu,
+    tunGateway = state.global.tunGateway,
+    proxyEnabled = state.global.proxyEnabled,
+    speedNotification = state.global.speedNotification,
+    activeId = state.activeId,
+    routeMode = state.routeMode,
+    domainResolution = state.domainResolution,
+    appWhitelist = state.appWhitelist.toList(),
+    appBlacklist = state.appBlacklist.toList(),
+)
+
+private fun ServerEntity.toModel() = ServerConfig(
+    id = id,
+    subscriptionId = subscriptionId ?: "",
+    name = name,
+    protocol = protocol,
+    address = address,
+    port = port,
+    secret = secret,
+    method = method,
+    user = user,
+    pass = pass,
+    peerKey = peerKey,
+    flow = flow,
+    vlessEncrypt = vlessEncrypt,
+    vmessSecurity = vmessSecurity,
+    vmessAlterId = vmessAlterId,
+    freedomDomainStrategy = freedomDomainStrategy,
+    inboundTag = inboundTag,
+    wgPreSharedKey = wgPreSharedKey,
+    wgKeepAlive = wgKeepAlive,
+    wgMtu = wgMtu,
+    wgLocalAddr = wgLocalAddr,
+    remoteDns = remoteDns,
+    network = network,
+    path = path,
+    host = host,
+    service = service,
+    security = security,
+    sni = sni,
+    alpn = alpn,
+    fingerprint = fingerprint,
+    allowInsecure = allowInsecure,
+    publicKey = publicKey,
+    shortId = shortId,
+    spiderX = spiderX,
+)
+
+private fun ServerConfig.toEntity() = ServerEntity(
+    id = id,
+    subscriptionId = subscriptionId.ifBlank { null },
+    name = name,
+    protocol = protocol,
+    address = address,
+    port = port,
+    secret = secret,
+    method = method,
+    user = user,
+    pass = pass,
+    peerKey = peerKey,
+    flow = flow,
+    vlessEncrypt = vlessEncrypt,
+    vmessSecurity = vmessSecurity,
+    vmessAlterId = vmessAlterId,
+    freedomDomainStrategy = freedomDomainStrategy,
+    inboundTag = inboundTag,
+    wgPreSharedKey = wgPreSharedKey,
+    wgKeepAlive = wgKeepAlive,
+    wgMtu = wgMtu,
+    wgLocalAddr = wgLocalAddr,
+    remoteDns = remoteDns,
+    network = network,
+    path = path,
+    host = host,
+    service = service,
+    security = security,
+    sni = sni,
+    alpn = alpn,
+    fingerprint = fingerprint,
+    allowInsecure = allowInsecure,
+    publicKey = publicKey,
+    shortId = shortId,
+    spiderX = spiderX,
+)
+
+private fun SubscriptionEntity.toModel() = SubscriptionConfig(
+    id = id,
+    name = name,
+    url = url,
+    updatedAt = updatedAt,
+    serverCount = serverCount,
+    lastError = lastError,
+)
+
+private fun SubscriptionConfig.toEntity() = SubscriptionEntity(
+    id = id,
+    name = name,
+    url = url,
+    updatedAt = updatedAt,
+    serverCount = serverCount,
+    lastError = lastError,
+)
+
+private fun PolicyEntity.toModel() = PolicyConfig(type = type, value = value, action = action)
+
+private fun ServerResultEntity.toModel() = ServerResult(
+    latencyMs = latencyMs,
+    speedBps = speedBps,
+    testedAt = testedAt,
+)
+
+private fun DnsProviderEntity.toModel() = DnsProviderConfig(
+    id = id,
+    name = name,
+    type = type,
+    addresses = addresses,
+)

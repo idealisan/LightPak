@@ -10,10 +10,12 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.lightpeak.app.data.AppConfig
 import com.lightpeak.app.data.ConfigRepository
+import com.lightpeak.app.data.DnsProviderConfig
 import com.lightpeak.app.data.GlobalConfig
 import com.lightpeak.app.data.PolicyConfig
 import com.lightpeak.app.data.ServerConfig
 import com.lightpeak.app.data.ServerResult
+import com.lightpeak.app.data.ShareFormatter
 import com.lightpeak.app.data.defaultServer
 import com.lightpeak.app.data.newId
 import com.lightpeak.app.data.SubscriptionConfig
@@ -52,7 +54,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val jsonFull = Json { encodeDefaults = true }
     private val repository = ConfigRepository(app)
 
-    private val _config = MutableStateFlow(repository.load())
+    // 单一内存源由 Repository 的多表 Flow 驱动；写路径只调用领域化方法，
+    // 不再自己构造整份 AppConfig 落盘。
+    private val _config = MutableStateFlow(AppConfig())
     val config: StateFlow<AppConfig> = _config.asStateFlow()
     private val _testStates = MutableStateFlow<Map<String, ServerTestState>>(emptyMap())
     val testStates: StateFlow<Map<String, ServerTestState>> = _testStates.asStateFlow()
@@ -75,8 +79,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val pendingSubscriptionDeleteIds = mutableStateOf<Set<String>>(emptySet())
 
     init {
-        // 构造时 load() 已执行，把可能的解析/读取错误交给 UI。
-        configError.value = repository.lastError
+        viewModelScope.launch {
+            var first = true
+            repository.observeConfig().collect { cfg ->
+                _config.value = cfg
+                // 冷启动恢复只在第一次聚合发出时做一次，避免把"用户添加了首个节点"
+                // 误当成"进程重启"。
+                if (first) {
+                    first = false
+                    restoreServiceState(cfg)
+                }
+            }
+        }
         viewModelScope.launch {
             VpnState.connected.collect { vpnConnected.value = it }
         }
@@ -107,7 +121,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 delay(1000)
             }
         }
-        restoreServiceState()
     }
 
     /**
@@ -116,8 +129,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * reboots (START_NOT_STICKY), so the saved config alone is not enough —
      * without this the UI shows VPN/proxy as "on" while nothing is running.
      */
-    private fun restoreServiceState() {
-        val cfg = _config.value
+    private fun restoreServiceState(cfg: AppConfig) {
         if (cfg.servers.isEmpty()) return
         val g = cfg.global
         if (!g.tunEnabled && !g.proxyEnabled) return
@@ -128,22 +140,74 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             appendLog("VPN 权限已失效，请手动重新开启 VPN")
             return
         }
-        applyServiceFlags()
+        applyServiceFlags(g)
     }
 
-    /** 统一落盘入口：更新内存状态、检查返回值，并让 configError 反映最后一次结果。 */
-    private fun saveConfig(next: AppConfig) {
-        _config.value = next
-        val ok = repository.save(next)
-        configError.value = repository.lastError
-        if (!ok) {
-            appendLog(repository.lastError ?: "配置保存失败")
+    // ---- 写路径辅助 ----
+
+    /** 统一结果回填：成功清空 configError，失败写入错误并追加日志（语义同旧 saveConfig）。 */
+    private fun handleWriteResult(result: Result<Unit>) {
+        result.onSuccess { configError.value = null }
+            .onFailure { e ->
+                val message = e.message ?: "配置保存失败"
+                configError.value = message
+                appendLog(message)
+            }
+    }
+
+    /** 把一次领域写操作投到 IO 并回填错误；调用点仍保持原来的 staged-save 时序。 */
+    private fun write(action: suspend () -> Result<Unit>) {
+        viewModelScope.launch { handleWriteResult(action()) }
+    }
+
+    /** 顺序执行多个领域写：任一失败即短路，保证一次点击内的跨表写入顺序。 */
+    private suspend fun runWrites(vararg actions: suspend () -> Result<Unit>): Result<Unit> {
+        for (action in actions) {
+            val result = action()
+            if (result.isFailure) return result
+        }
+        return Result.success(Unit)
+    }
+
+    private suspend fun runWrites(actions: List<suspend () -> Result<Unit>>): Result<Unit> =
+        runWrites(*actions.toTypedArray())
+
+    /**
+     * UI 的 DNS 自定义Provider仍通过 updateGlobal 写入，而 dnsProviders 已拆到独立表；
+     * 这里做增量同步，保证该入口与新的领域写路径一致，不改 UI 调用方式。
+     */
+    private suspend fun syncDnsProviders(
+        before: List<DnsProviderConfig>,
+        after: List<DnsProviderConfig>,
+    ): Result<Unit> {
+        if (before == after) return Result.success(Unit)
+        val beforeIds = before.map { it.id }.toSet()
+        val afterIds = after.map { it.id }.toSet()
+        val actions = mutableListOf<suspend () -> Result<Unit>>()
+        (beforeIds - afterIds).forEach { id -> actions.add { repository.deleteDnsProvider(id) } }
+        after.forEach { provider -> actions.add { repository.upsertDnsProvider(provider) } }
+        return runWrites(actions)
+    }
+
+    /** domainResolution 是唯一真源；写入后同步 gobridge 仍读取的 global.domainStrategy。 */
+    private suspend fun persistDomainResolution(value: String): Result<Unit> {
+        val first = repository.setDomainResolution(value)
+        if (first.isFailure) return first
+        return repository.updateGlobal {
+            it.copy(domainStrategy = if (value == "resolve") "ipifnonmatch" else "asis")
         }
     }
 
     fun updateGlobal(block: (GlobalConfig) -> GlobalConfig) {
-        saveConfig(_config.value.copy(global = block(_config.value.global)))
-        applyServiceFlags()
+        val before = _config.value.global
+        val next = block(before)
+        write {
+            runWrites(
+                { repository.updateGlobal { next } },
+                { syncDnsProviders(before.dnsProviders, next.dnsProviders) },
+            )
+        }
+        applyServiceFlags(next)
     }
 
     // ---- Subscription group filtering (需求一) ----
@@ -172,7 +236,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val active = current.servers.firstOrNull { it.id == current.activeId }
         val activeGroup = active?.subscriptionId?.ifBlank { UNGROUPED_GROUP }
         val nextActiveId = if (activeGroup != null && activeGroup in nextVisible) current.activeId else ""
-        saveConfig(current.copy(visibleGroups = nextVisible, activeId = nextActiveId))
+        write {
+            runWrites(
+                { repository.setVisibleGroups(nextVisible) },
+                { repository.setActive(nextActiveId) },
+            )
+        }
         if (nextActiveId.isEmpty() && (current.global.tunEnabled || current.global.proxyEnabled)) {
             // Active node cleared: stop services so UI and runtime stay consistent.
             applyServiceFlags()
@@ -184,27 +253,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setRouteMode(mode: String) {
         val valid = setOf("dest-whitelist", "dest-blacklist", "app-whitelist", "app-blacklist")
         if (mode !in valid) return
-        saveConfig(_config.value.copy(routeMode = mode))
+        write { repository.setRouteMode(mode) }
     }
 
     fun setDomainResolution(value: String) {
         if (value !in setOf("none", "resolve")) return
-        saveConfig(_config.value.copy(domainResolution = value))
+        write { persistDomainResolution(value) }
     }
 
     fun setAppWhitelist(packages: Set<String>) {
-        saveConfig(_config.value.copy(appWhitelist = packages))
+        write { repository.setAppWhitelist(packages) }
     }
 
     fun setAppBlacklist(packages: Set<String>) {
-        saveConfig(_config.value.copy(appBlacklist = packages))
+        write { repository.setAppBlacklist(packages) }
     }
 
     /**
-     * Batch-save the whole route policy page in one disk write. The old
-     * per-field setters each synchronously read/serialise/write the config on
-     * the main thread; five consecutive calls made Back noticeably stutter.
-     * Single setters are kept for other callers.
+     * Batch-save the whole route policy page in one go. All domain writes are
+     * executed sequentially in one coroutine so Back/Cancel still discards the
+     * staged state and a partial write never reaches the UI.
      */
     fun saveRoutePolicy(
         mode: String,
@@ -216,16 +284,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (mode !in setOf("dest-whitelist", "dest-blacklist", "app-whitelist", "app-blacklist")) return
         if (domainResolution !in setOf("none", "resolve")) return
         val current = _config.value
-        saveConfig(
-            current.copy(
-                routeMode = mode,
-                domainResolution = domainResolution,
-                appWhitelist = whitelist,
-                appBlacklist = blacklist,
-                global = current.global.copy(routeAds = routeAds),
-            ),
-        )
-        applyServiceFlags()
+        val nextGlobal = current.global.copy(routeAds = routeAds)
+        write {
+            runWrites(
+                { repository.setRouteMode(mode) },
+                { persistDomainResolution(domainResolution) },
+                { repository.setAppWhitelist(whitelist) },
+                { repository.setAppBlacklist(blacklist) },
+                { repository.updateGlobal { nextGlobal } },
+            )
+        }
+        applyServiceFlags(nextGlobal)
     }
 
     /** Speed-test all given servers serially; returns the number succeeded. */
@@ -235,9 +304,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         ok
     }
 
-    private fun applyServiceFlags() {
+    private fun applyServiceFlags(cfg: GlobalConfig = _config.value.global) {
         val app = getApplication<Application>()
-        val cfg = _config.value.global
         val action = when {
             !cfg.speedNotification && !cfg.tunEnabled && !cfg.proxyEnabled -> {
                 LightPeakVpnService.ACTION_STOP
@@ -289,26 +357,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         updateGlobal { cfg -> cfg.copy(allowLan = enabled) }
     }
 
+    // policies 已拆到独立表，必须走 replacePolicies 而不是 updateGlobal。
     fun addPolicy(policy: PolicyConfig) {
-        updateGlobal { cfg -> cfg.copy(policies = cfg.policies + policy) }
+        val next = _config.value.global.policies + policy
+        write { repository.replacePolicies(next) }
     }
 
     fun updatePolicy(index: Int, policy: PolicyConfig) {
-        updateGlobal { cfg ->
-            cfg.copy(policies = cfg.policies.mapIndexed { i, p -> if (i == index) policy else p })
-        }
+        val next = _config.value.global.policies.mapIndexed { i, p -> if (i == index) policy else p }
+        write { repository.replacePolicies(next) }
     }
 
     fun removePolicy(index: Int) {
-        updateGlobal { cfg -> cfg.copy(policies = cfg.policies.filterIndexed { i, _ -> i != index }) }
+        val next = _config.value.global.policies.filterIndexed { i, _ -> i != index }
+        write { repository.replacePolicies(next) }
     }
 
     fun addServer(server: ServerConfig = defaultServer()) {
         val current = _config.value
-        val servers = current.servers + server
-        // Never manually picked one: the first node becomes active automatically.
         val activeId = if (current.activeId.isEmpty()) server.id else current.activeId
-        saveConfig(current.copy(servers = servers, activeId = activeId))
+        write {
+            runWrites(
+                { repository.upsertServer(server) },
+                { repository.setActive(activeId) },
+            )
+        }
         // A previous enable may have failed on an empty list; retry now without
         // disturbing an already running connection.
         if ((current.global.tunEnabled || current.global.proxyEnabled) &&
@@ -321,14 +394,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun removeServer(id: String) {
         val current = _config.value
         val remaining = current.servers.filterNot { it.id == id }
-        saveConfig(
-            current.copy(
-                servers = remaining,
-                activeId = if (current.activeId == id) {
-                    remaining.firstOrNull()?.id ?: ""
-                } else current.activeId,
-            ),
-        )
+        val nextActiveId = if (current.activeId == id) {
+            remaining.firstOrNull()?.id ?: ""
+        } else current.activeId
+        write {
+            runWrites(
+                { repository.deleteServers(setOf(id)) },
+                { repository.setActive(nextActiveId) },
+            )
+        }
     }
 
     /**
@@ -352,9 +426,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val ids = pendingServerDeleteIds.value
         if (ids.isEmpty()) return
         pendingServerDeleteIds.value = emptySet()
+        val current = _config.value
+        val remaining = current.servers.filterNot { it.id in ids }
+        val nextActiveId = if (remaining.any { it.id == current.activeId }) {
+            current.activeId
+        } else {
+            remaining.firstOrNull()?.id ?: ""
+        }
         // The active node is gone: bring the services down before deleting it.
-        updateGlobal { cfg -> cfg.copy(tunEnabled = false, proxyEnabled = false) }
-        removeServers(ids)
+        val disabledGlobal = current.global.copy(tunEnabled = false, proxyEnabled = false)
+        write {
+            runWrites(
+                { repository.updateGlobal { disabledGlobal } },
+                { repository.deleteServers(ids) },
+                { repository.setActive(nextActiveId) },
+            )
+        }
+        applyServiceFlags(disabledGlobal)
     }
 
     fun cancelRemoveServers() {
@@ -379,8 +467,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val ids = pendingSubscriptionDeleteIds.value
         if (ids.isEmpty()) return
         pendingSubscriptionDeleteIds.value = emptySet()
-        updateGlobal { cfg -> cfg.copy(tunEnabled = false, proxyEnabled = false) }
-        removeSubscriptions(ids)
+        val current = _config.value
+        val remaining = current.servers.filterNot { it.subscriptionId in ids }
+        val nextActiveId = if (remaining.any { it.id == current.activeId }) {
+            current.activeId
+        } else {
+            remaining.firstOrNull()?.id ?: ""
+        }
+        val disabledGlobal = current.global.copy(tunEnabled = false, proxyEnabled = false)
+        write {
+            runWrites(
+                { repository.updateGlobal { disabledGlobal } },
+                { repository.deleteSubscriptions(ids) },
+                { repository.setActive(nextActiveId) },
+            )
+        }
+        applyServiceFlags(disabledGlobal)
     }
 
     fun cancelRemoveSubscriptions() {
@@ -388,15 +490,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateServer(server: ServerConfig) {
-        saveConfig(
-            _config.value.copy(
-                servers = _config.value.servers.map { if (it.id == server.id) server else it },
-            ),
-        )
+        write { repository.upsertServer(server) }
     }
 
     fun setActive(id: String) {
-        saveConfig(_config.value.copy(activeId = id))
+        write { repository.setActive(id) }
         applyServiceFlags()
     }
 
@@ -406,30 +504,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (logs.size > 200) logs.removeAt(0)
     }
 
-    /** Import a pasted subscription body or a single share link. */
-    fun importText(text: String): Int {
-        val parser = Json { ignoreUnknownKeys = true }
-        val imported = try {
-            parser.decodeFromString<List<ServerConfig>>(Gobridge.parseSubscription(text))
-        } catch (e: Exception) {
-            try {
-                listOf(parser.decodeFromString<ServerConfig>(Gobridge.parseShareLink(text.trim())))
-            } catch (e2: Exception) {
-                // 两种解析都失败：绝不把异常抛到 Compose 的 onClick。
-                appendLog("导入失败：${e2.message ?: e.message ?: "无法识别的内容"}")
-                return 0
-            }
-        }
-        // Go 侧会补 id，Kotlin 侧兜底，避免空 id 节点落盘。
-        val normalized = imported.map { if (it.id.isBlank()) it.copy(id = newId()) else it }
-        saveConfig(_config.value.copy(servers = _config.value.servers + normalized))
-        appendLog("导入 ${normalized.size} 个节点")
-        return normalized.size
-    }
-
     fun addSubscription(name: String, url: String) {
         val sub = SubscriptionConfig(id = newId(), name = name, url = url)
-        saveConfig(_config.value.copy(subscriptions = _config.value.subscriptions + sub))
+        write { repository.upsertSubscription(sub) }
     }
 
     /**
@@ -447,24 +524,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val raw = Gobridge.testServerThroughProxy(json)
             Json.decodeFromString<SpeedResult>(raw)
         }
-        withContext(Dispatchers.Main) {
-            result.onSuccess { r ->
-                saveConfig(
-                    _config.value.copy(
-                        results = _config.value.results + (
-                            server.id to ServerResult(
-                                latencyMs = r.latencyMs,
-                                speedBps = r.speedBps,
-                                testedAt = System.currentTimeMillis(),
-                            )
-                        ),
+        if (result.isSuccess) {
+            val r = result.getOrThrow()
+            // 结果表写入在 IO 完成，UI 状态与日志回到 Main（Result.onSuccess 的 lambda 非 suspend）。
+            val writeResult = repository.updateResults(
+                mapOf(
+                    server.id to ServerResult(
+                        latencyMs = r.latencyMs,
+                        speedBps = r.speedBps,
+                        testedAt = System.currentTimeMillis(),
                     ),
-                )
+                ),
+            )
+            withContext(Dispatchers.Main) {
+                handleWriteResult(writeResult)
                 _testStates.value = _testStates.value + (server.id to ServerTestState())
                 appendLog("节点「${server.name}」测速：${r.latencyMs} ms · ${formatSpeed(r.speedBps)}")
             }
-            result.onFailure { e ->
-                val msg = e.message?.take(80) ?: "未知错误"
+        } else {
+            withContext(Dispatchers.Main) {
+                val msg = result.exceptionOrNull()?.message?.take(80) ?: "未知错误"
                 _testStates.value = _testStates.value + (
                     server.id to ServerTestState(failed = true, message = msg)
                 )
@@ -506,11 +585,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun shareServer(server: ServerConfig): String = try {
-        Gobridge.shareLink(jsonFull.encodeToString(server))
-    } catch (e: Exception) {
-        appendLog("生成分享链接失败：${e.message?.take(120) ?: "未知错误"}")
-        ""
+    /** 导出逻辑已抽到纯 JVM 的 [ShareFormatter]，这里只做委托，签名与文本逐字不变。 */
+    fun shareServer(server: ServerConfig): String {
+        val link = ShareFormatter.shareServer(server)
+        if (link.isEmpty()) appendLog("生成分享链接失败：未知错误")
+        return link
     }
 
     fun refreshAllSubscriptions() {
@@ -521,17 +600,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun removeSubscription(id: String) {
         val current = _config.value
         val remaining = current.servers.filterNot { it.subscriptionId == id }
-        saveConfig(
-            current.copy(
-                subscriptions = current.subscriptions.filterNot { it.id == id },
-                servers = remaining,
-                activeId = if (remaining.any { it.id == current.activeId }) {
-                    current.activeId
-                } else {
-                    remaining.firstOrNull()?.id ?: ""
-                },
-            ),
-        )
+        val nextActiveId = if (remaining.any { it.id == current.activeId }) {
+            current.activeId
+        } else {
+            remaining.firstOrNull()?.id ?: ""
+        }
+        write {
+            runWrites(
+                { repository.deleteSubscriptions(setOf(id)) },
+                { repository.setActive(nextActiveId) },
+            )
+        }
     }
 
     /** 批量删除节点：若激活节点被删除，按 normalize 规则改指向剩余首个节点。 */
@@ -539,16 +618,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (ids.isEmpty()) return
         val current = _config.value
         val remaining = current.servers.filterNot { it.id in ids }
-        saveConfig(
-            current.copy(
-                servers = remaining,
-                activeId = if (remaining.any { it.id == current.activeId }) {
-                    current.activeId
-                } else {
-                    remaining.firstOrNull()?.id ?: ""
-                },
-            ),
-        )
+        val nextActiveId = if (remaining.any { it.id == current.activeId }) {
+            current.activeId
+        } else {
+            remaining.firstOrNull()?.id ?: ""
+        }
+        write {
+            runWrites(
+                { repository.deleteServers(ids) },
+                { repository.setActive(nextActiveId) },
+            )
+        }
     }
 
     /** 批量删除订阅，同时清除这些订阅导入的节点。 */
@@ -556,52 +636,44 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (ids.isEmpty()) return
         val current = _config.value
         val remaining = current.servers.filterNot { it.subscriptionId in ids }
-        saveConfig(
-            current.copy(
-                subscriptions = current.subscriptions.filterNot { it.id in ids },
-                servers = remaining,
-                activeId = if (remaining.any { it.id == current.activeId }) {
-                    current.activeId
-                } else {
-                    remaining.firstOrNull()?.id ?: ""
-                },
-            ),
-        )
+        val nextActiveId = if (remaining.any { it.id == current.activeId }) {
+            current.activeId
+        } else {
+            remaining.firstOrNull()?.id ?: ""
+        }
+        write {
+            runWrites(
+                { repository.deleteSubscriptions(ids) },
+                { repository.setActive(nextActiveId) },
+            )
+        }
     }
 
     /** 批量删除策略：按索引倒序删除，避免前面的删除导致后面的索引漂移。 */
     fun removePolicies(indices: Set<Int>) {
         if (indices.isEmpty()) return
-        val current = _config.value
-        var policies = current.global.policies
-        indices.sortedDescending().forEach { index ->
-            policies = policies.filterIndexed { i, _ -> i != index }
-        }
-        saveConfig(current.copy(global = current.global.copy(policies = policies)))
+        val next = _config.value.global.policies.filterIndexed { i, _ -> i !in indices }
+        write { repository.replacePolicies(next) }
     }
 
-    /** 批量生成分享链接，逐行拼接为可复制文本。 */
+    /** 批量生成分享链接，逐行拼接为可复制文本。坏节点仍占一行。 */
     fun shareServers(servers: List<ServerConfig>): String =
         servers.joinToString("\n") { shareServer(it) }
 
     /** 编辑订阅名称与地址。 */
     fun updateSubscriptionInfo(id: String, name: String, url: String) {
-        val current = _config.value
-        saveConfig(
-            current.copy(
-                subscriptions = current.subscriptions.map {
-                    if (it.id == id) {
-                        it.copy(
-                            name = name,
-                            url = url,
-                            updatedAt = 0,
-                            serverCount = 0,
-                            lastError = "",
-                        )
-                    } else it
-                },
-            ),
-        )
+        val sub = _config.value.subscriptions.firstOrNull { it.id == id } ?: return
+        write {
+            repository.upsertSubscription(
+                sub.copy(
+                    name = name,
+                    url = url,
+                    updatedAt = 0,
+                    serverCount = 0,
+                    lastError = "",
+                ),
+            )
+        }
     }
 
     /** Refresh one subscription; parsing happens on the IO thread. */
@@ -633,14 +705,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 withContext(Dispatchers.Main) {
                     // 订阅可能已在拉取期间被删除：用当前快照确认，避免写回孤儿数据。
                     val current = _config.value
-                    if (current.subscriptions.any { it.id == id }) {
-                        saveConfig(
-                            current.copy(
-                                subscriptions = current.subscriptions.map {
-                                    if (it.id == id) it.copy(lastError = message) else it
-                                },
-                            ),
-                        )
+                    val failed = current.subscriptions.firstOrNull { it.id == id }
+                    if (failed != null) {
+                        handleWriteResult(repository.upsertSubscription(failed.copy(lastError = message)))
                         appendLog("订阅更新失败：$message")
                     }
                 }
@@ -653,29 +720,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     appendLog("订阅「${sub.name}」已删除，放弃更新结果")
                     return@withContext
                 }
-                val kept = current.servers.filterNot { it.subscriptionId == id }
-                val newServers = kept + incoming
+                val oldIds = current.servers.filter { it.subscriptionId == id }.map { it.id }.toSet()
+                val newServers = current.servers.filterNot { it.subscriptionId == id } + incoming
                 val activeId = if (newServers.any { it.id == current.activeId }) {
                     current.activeId
                 } else {
                     // Fresh install / never picked one: first imported node wins.
                     newServers.firstOrNull()?.id ?: ""
                 }
-                saveConfig(
-                    current.copy(
-                        servers = newServers,
-                        activeId = activeId,
-                        subscriptions = current.subscriptions.map {
-                            if (it.id == id) {
-                                it.copy(
-                                    updatedAt = System.currentTimeMillis() / 1000,
-                                    serverCount = incoming.size,
-                                    lastError = "",
-                                )
-                            } else it
-                        },
-                    ),
+                val updatedSub = current.subscriptions.first { it.id == id }.copy(
+                    updatedAt = System.currentTimeMillis() / 1000,
+                    serverCount = incoming.size,
+                    lastError = "",
                 )
+                val actions = mutableListOf<suspend () -> Result<Unit>>()
+                actions.add { repository.deleteServers(oldIds) }
+                incoming.forEach { node -> actions.add { repository.upsertServer(node) } }
+                actions.add { repository.upsertSubscription(updatedSub) }
+                actions.add { repository.setActive(activeId) }
+                handleWriteResult(runWrites(actions))
                 // Retry an enable that previously failed on an empty list,
                 // without disturbing a connection that is already up.
                 if ((current.global.tunEnabled || current.global.proxyEnabled) &&
