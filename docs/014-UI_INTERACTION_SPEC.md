@@ -28,7 +28,18 @@
 - 所有 Switch 在开关操作时，**只要设备支持，就提供一次微小的震动（触感）反馈**。
 - 实现时使用 Android 的 `Vibrator` / `HapticFeedbackConstants`，短促轻震，不要长震或连续震动；不支持触感反馈的设备静默跳过。
 
-## 5. 与既有规范的关系
+## 5. 右侧勾选标记：统一用路由模式那套勾
+
+凡是在行**右侧以打勾表达选中 / 已选状态**的（单选、多选、APP 名单、订阅分组等），一律使用与路由策略页「路由模式」4 个选项完全相同的勾样式：
+
+- 图标：`CupertinoIcons.Outlined.Checkmark`；
+- 颜色：`CupertinoTheme.colorScheme.accent`；
+- `contentDescription = "已选中"`；
+- 参考实现：`RoutePolicyScreen.kt` 的 `radioRow`。
+
+不要混用方形 `CupertinoCheckBox`、`CheckmarkCircle` 或其他勾图标来表达同类选中态。已有的不一致之处（如订阅分组筛选页、`selectableRow`、服务器 / 策略列表等）逐步按此收敛。Switch 的开 / 关不在此列，仍按第 1 节用 Switch。
+
+## 6. 与既有规范的关系
 
 - 选择页遵循「手动返回」约定：选中后不自动返回，用户点右上角保存/确认或左上角/系统返回离开（见已有实现约定）。
 - 组件一律使用 compose-cupertino 的官方组件，不自绘替代控件。
