@@ -12,6 +12,7 @@ import com.lightpeak.app.data.entity.ServerResultEntity
 import com.lightpeak.app.data.entity.SubscriptionEntity
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -111,6 +112,7 @@ class ConfigRepository internal constructor(
      * 多表聚合：每次已提交的写事务只做一次事务内快照。
      * 不用多表 combine，避免各表 Flow 分别重发导致「节点已删但结果还在」的中间态。
      */
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun observeConfig(): Flow<AppConfig> = store.observeChanges()
         .mapLatest { withContext(io) { store.snapshot() } }
 
