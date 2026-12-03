@@ -48,7 +48,7 @@
   <tr><th>#</th><th>需求</th><th>页面</th><th>难度</th></tr>
   <tr><td>1</td><td>路由策略入口显示已选 APP 数量</td><td>全局设置页</td><td>低</td></tr>
   <tr><td>2</td><td>APP 名单图标 + 浅灰包名 + 系统应用单独分组</td><td>路由策略页</td><td>中</td></tr>
-  <tr><td>3</td><td>自定义 DNS 服务商入口（普通 DNS / DoH）</td><td>DNS 预设页</td><td>中</td></tr>
+  <tr><td>3</td><td>路由策略页内 DNS 入口 + 自定义 DNS 服务商（普通 DNS / DoH）</td><td>路由策略页（目标地址区）</td><td>中</td></tr>
   <tr><td>4</td><td>未分组置顶 + 拖动改变分组顺序</td><td>订阅分组筛选页</td><td><strong>高</strong></td></tr>
   <tr><td>5</td><td>按钮合并为一组，删除订阅单独一组</td><td>订阅编辑页</td><td>低</td></tr>
   <tr><td>6</td><td>说明文本取代「规则信息」标题</td><td>策略编辑页</td><td>低</td></tr>
@@ -63,22 +63,43 @@
 | Routing                                              |
 +------------------------------------------------------+
 | Route Policy             App Whitelist (12)        &gt; |
-| DNS Preset               System                    &gt; |
-| Domain Strategy          AsIs                      &gt; |
 +------------------------------------------------------+
 </pre>
+<p>「路由」区只保留一行「路由策略」。DNS 预设与域名策略都不在全局页：域名策略本就在路由策略页内部，DNS 预设本次也要从全局页挪进路由策略页（见第 3 节）。</p>
 <h3>实现要点</h3>
 <ul>
   <li><code>GlobalScreen.kt</code> 的 <code>routeModeSummary(mode)</code> 扩展为接收配置，按当前模式取白名单或黑名单的条数。</li>
   <li>仅 <code>app-whitelist</code> / <code>app-blacklist</code> 追加数量；按目标地址的模式保持原文案。</li>
+  <li>同时移除全局页的「DNS 预设」入口行。</li>
 </ul>
-<h3>待确认</h3>
+<h3>已确认</h3>
 <ul>
-  <li>显示格式：括号内数字（<code>App Whitelist (12)</code>）还是中文量词；系统内置分组里勾选的项是否计入总数（默认计入，同一份名单）。</li>
+  <li>括号内只显示一个数字，如 <code>App Whitelist (12)</code>，不加中文量词；系统内置分组里勾选的项计入总数，与第三方应用合并计算。</li>
 </ul>
 
 <h2>2. 路由策略页：APP 名单图标 / 浅灰包名 / 系统应用分组</h2>
-<h3>目标布局</h3>
+<h3>目标布局：按目标地址模式</h3>
+<pre>
++------------------------------------------------------+
+| &lt; Back   Route Policy   Save                         |
++------------------------------------------------------+
+| Route Mode                                           |
++------------------------------------------------------+
+| Dest Whitelist           [v]                       &gt; |
+| Dest Blacklist                                     &gt; |
+| App Whitelist                                      &gt; |
+| App Blacklist                                      &gt; |
++------------------------------------------------------+
+| Target Address Config                                |
++------------------------------------------------------+
+| Domain Strategy                                    &gt; |
+| DNS Preset               System                    &gt; |
++------------------------------------------------------+
+| Ads                              [switch]            |
++------------------------------------------------------+
+</pre>
+<p>选中「按目标地址白名单 / 黑名单」时，配置区包含域名解析策略、DNS 预设与去广告开关；DNS 预设入口只在此模式出现，按 APP 的两种模式下不显示。</p>
+<h3>目标布局：按 APP 模式</h3>
 <pre>
 +------------------------------------------------------+
 | &lt; Back   Route Policy   Save                         |
@@ -116,8 +137,9 @@
   <li>系统应用判定口径（<code>FLAG_SYSTEM</code> / <code>FLAG_UPDATED_SYSTEM_APP</code>）、是否限于有 launcher 入口的应用、搜索时是否保留分组、组内排序规则。</li>
 </ul>
 
-<h2>3. DNS 预设页：自定义 DNS 服务商入口</h2>
-<h3>目标布局</h3>
+<h2>3. 路由策略页内：DNS 预设入口与自定义 DNS 服务商</h2>
+<p>入口位置：全局页不再显示「DNS 预设」；路由策略页在「按目标地址白名单 / 黑名单」模式下，于「目标地址配置」区显示「DNS 预设」行（见第 2 节），点击后进入下面的选择页。域名策略同在该区域，本来就在路由策略页内部。</p>
+<h3>目标布局（DNS 预设选择页）</h3>
 <pre>
 +------------------------------------------------------+
 | &lt; Back   DNS Preset   Save                           |
@@ -136,13 +158,14 @@
 </pre>
 <h3>实现要点</h3>
 <ul>
+  <li><code>GlobalScreen.kt</code> 移除全局页「DNS 预设」入口行；在 <code>RoutePolicyScreen.kt</code> 的 <code>destMode</code> 配置区加入「DNS 预设」入口行，按 APP 模式不显示。</li>
   <li>在通用 <code>ChoicePage</code> 上方增加横条按钮；扩展 <code>ChoiceSpec</code> 支持可选的顶部动作与底部说明。</li>
   <li>新建页填写名称、类型（普通 DNS / DoH）与地址：普通 DNS 为 IP（可多个），DoH 为 <code>https://</code> 开头的 URL。</li>
   <li>底层 <code>gobridge/dns.go</code> 已支持 <code>custom</code> 预设与 <code>dnsCustom</code>，Kotlin 模型也已有对应字段，无需改配置结构。</li>
 </ul>
 <h3>待确认</h3>
 <ul>
-  <li>横条按钮样式与跳转方式；一个服务商允许单地址还是多地址；多条自定义记录如何存储；是否支持编辑删除。</li>
+  <li>横条按钮样式与跳转方式；一个服务商允许单地址还是多地址；多条自定义记录如何存储；是否支持编辑删除；路由策略页内「DNS 预设」行的显示文本。</li>
 </ul>
 
 <h2>4. 订阅分组：未分组置顶 + 拖动改变分组顺序</h2>
