@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QA 审计结果与修复报告（2026-12-03）</title>
+<style>
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+    line-height: 1.7;
+    max-width: 1180px;
+    margin: 40px auto;
+    padding: 0 24px;
+    color: #1c1c1e;
+    background: #fff;
+  }
+  h1 { font-size: 27px; margin-bottom: 6px; }
+  h2 { font-size: 20px; margin-top: 42px; border-bottom: 1px solid #d1d1d6; padding-bottom: 8px; }
+  h3 { font-size: 16px; margin-top: 24px; }
+  code { background: #f2f2f7; padding: 1px 5px; border-radius: 4px; font-size: 0.92em; }
+  table { border-collapse: collapse; width: 100%; margin-top: 12px; font-size: 14px; }
+  th, td { border: 1px solid #d1d1d6; padding: 7px 9px; text-align: left; vertical-align: top; }
+  th { background: #f2f2f7; white-space: nowrap; }
+  .meta { color: #6e6e73; font-size: 14px; }
+  .ok { background: #e8f8e8; border-left: 4px solid #34c759; padding: 10px 14px; margin: 14px 0; }
+  .warn { background: #fff8e1; border-left: 4px solid #ffb340; padding: 10px 14px; margin: 14px 0; }
+  .risk { background: #ffecec; border-left: 4px solid #ff3b30; padding: 10px 14px; margin: 14px 0; }
+  .tag { display: inline-block; border-radius: 4px; padding: 0 6px; font-size: 12px; background: #e5e5ea; }
+  .p1 { background: #ff453a; color: #fff; }
+  .p2 { background: #ff9f0a; color: #fff; }
+  .p3 { background: #8e8e93; color: #fff; }
+  ul { padding-left: 22px; }
+</style>
+</head>
+<body>
+
+<h1>QA 审计结果与修复报告</h1>
+<p class="meta">日期：2026-12-03　｜　审计：5 人只读 QA 团队　｜　范围：全项目逻辑缺陷　｜　结果文档：<code>docs/019-QA_AUDIT_FINDINGS.md</code>　｜　AC 文档：<code>docs/020-AC_SYSTEM_APP_FILTER.md</code></p>
+
+<div class="ok">
+  <strong>一句话结论</strong>：共发现 44 项缺陷（P1 18 / P2 24 / P3 2），除 1 项按用户决定不修外全部修复；65 条单测通过、x86_64 APK 构建装机验证通过。但有两处「审计误判用户 AC」的事件，以及若干需人工复核的残留风险，见第 5 节。
+</div>
+
+<h2>1. 审计方法与团队</h2>
+<table>
+  <tr><th>成员</th><th>审计范围</th><th>产出</th></tr>
+  <tr><td>qa-data</td><td>Room / Entity / DAO / Repository / 单测可信度</td><td>1 个 P1、4 个 P2</td></tr>
+  <tr><td>qa-vm</td><td>MainViewModel 写路径、订阅更新、服务状态、协程</td><td>10 项（多为 P1）</td></tr>
+  <tr><td>qa-ui</td><td>导航栈、staged-save、选择页、左滑、长文本、公共行组件</td><td>9 项 + 2 项补充</td></tr>
+  <tr><td>qa-gobridge</td><td>分享链接 Go/Kotlin 一致、订阅抓取、DNS、APP 分流、AAR 契约</td><td>6 项</td></tr>
+  <tr><td>qa-build</td><td>版本锁定、ABI/AAR、Manifest、CI workflow、测试覆盖、文档漂移</td><td>5 个 P1、5 个 P2</td></tr>
+</table>
+
+<h2>2. 缺陷总表</h2>
+
+<h3>2.1 P1（18 项）</h3>
+<table>
+  <tr><th>#</th><th>位置</th><th>问题</th><th>修复</th><th>状态</th></tr>
+  <tr><td>1</td><td>MainViewModel:287,294</td><td>saveRoutePolicy 写回旧 global，覆盖 domainStrategy</td><td>按 DB 当前值单列写 routeAds</td><td>已修</td></tr>
+  <tr><td>2</td><td>MainViewModel:201-210</td><td>updateGlobal 写旧整行，连续改全局项丢前者</td><td>数据层原子 API + 串行化</td><td>已修</td></tr>
+  <tr><td>3/4</td><td>VM 多处 + LightPeakVpnService:95</td><td>服务动作早于异步写；主线程 runBlocking 读 DB 且快照非原子</td><td>写成功后随 Intent 带快照触发服务；DB 事务原子读</td><td>已修</td></tr>
+  <tr><td>5</td><td>MainScreen:143 + VM:193</td><td>域名策略双真源互冲</td><td>收敛到 domainResolution 单一真源</td><td>已修</td></tr>
+  <tr><td>6/7</td><td>VM runWrites 与写路径</td><td>中途失败留半更新；基于旧 _config 并发覆盖</td><td>补偿写 + Mutex 串行化 + freshConfig()</td><td>已修</td></tr>
+  <tr><td>8</td><td>VM:245-248</td><td>清激活组后仍 RESTART，空 activeId 运行</td><td>显式关闭开关</td><td>已修</td></tr>
+  <tr><td>9</td><td>RoutePolicyScreen + MainScreen</td><td>策略页 staged 状态未上提，进子页再返回丢失修改</td><td>新增 RoutePolicyDraft 由 MainScreen 持有</td><td>已修</td></tr>
+  <tr><td>10</td><td>EditScreens + SectionRows</td><td>密钥/密码 sensitive=true 掩码</td><td>删除 sensitive 与 PasswordVisualTransformation</td><td>已修</td></tr>
+  <tr><td>11</td><td>RoutePolicyScreen:363</td><td><strong>审计误判</strong>：把用户明确的 com.android. 前缀规则当缺陷</td><td>已回退，AC 见 docs/020</td><td>已按 AC 修正</td></tr>
+  <tr><td>12</td><td>MainScreen + RoutePolicyScreen</td><td>DNS 服务商空地址无校验、删除无确认</td><td>地址校验 + destructive 确认</td><td>已修</td></tr>
+  <tr><td>13</td><td>AndroidManifest</td><td>VPN service exported=false 却声明常开 VPN</td><td>exported=true</td><td>已修</td></tr>
+  <tr><td>14/15</td><td>README + build.gradle.kts</td><td>发布版本文档过期；versionCode 未递增</td><td>README v0.3.1；versionCode 9 / 0.3.1 + CI 单调断言</td><td>已修</td></tr>
+  <tr><td>16</td><td>ExportContractTest</td><td>三条导出测试自证式断言，契约假绿</td><td>抽 ExportFormatter 纯函数并接线 UI 四处</td><td>已修</td></tr>
+  <tr><td>17</td><td>ShareFormatter vs sharelink.go</td><td>userinfo 转义规则与 Go 不一致</td><td>独立 userinfoEscape + Go 生成黄金值</td><td>已修</td></tr>
+  <tr><td>18</td><td>LightPeakVpnService:163</td><td>白名单空集退化为全量代理</td><td>空名单不 establish</td><td>已修</td></tr>
+</table>
+
+<h3>2.2 P2（24 项）与 P3（2 项）</h3>
+<p>P2 涵盖：observeConfig 中间态重复发射、Converter 静默吞数据、updateGlobal 非原子、DNS staged 保存、长 URL 显示、同前缀包名、日志自动滚动、端口校验、双 clickable、底栏双重模糊、文档漂移、DNS localhost、刷新订阅清测速结果、孤儿节点、测速误报、首帧闪烁、abi 白名单、queries 重复、脚本硬编码、debug receiver 权限等。P3 为批量分享日志刷屏与残留注释。</p>
+<p>逐条明细见 <code>docs/019-QA_AUDIT_FINDINGS.md</code>。唯一不修项：<strong>#20 破坏性迁移</strong>——按用户决定，内测阶段不做迁移、允许丢数据从头开始。</p>
+
+<h2>3. 修复提交</h2>
+<table>
+  <tr><th>提交</th><th>内容</th></tr>
+  <tr><td><code>72017a3</code></td><td>QA 审计缺陷清单文档</td></tr>
+  <tr><td><code>a140082</code></td><td>新增订阅默认勾选、路由页异步加载、当前节点标记统一</td></tr>
+  <tr><td><code>0eb37fa</code></td><td>QA 审计全部缺陷修复（26 文件，+994/-432）</td></tr>
+  <tr><td><code>74ec0c4</code></td><td>补 observeConfig 的 opt-in 注解</td></tr>
+  <tr><td><code>28c07c6</code></td><td>恢复两条被误改的 AC + AGENTS.md commit message AC 规则</td></tr>
+</table>
+
+<h2>4. 验证结果</h2>
+<div class="ok">
+  <ul>
+    <li><code>./gradlew testDebugUnitTest --rerun-tasks --no-daemon</code> → BUILD SUCCESSFUL，<strong>65 条单测全部通过</strong>（0 失败 / 0 错误 / 0 跳过）。</li>
+    <li><code>./gradlew assembleDebug -Plightpeak.abi=x86_64</code> → BUILD SUCCESSFUL；<code>adb install -r</code> 到 emulator-5554 成功；启动界面正常、进程存活、无崩溃。</li>
+    <li><code>cd gobridge &amp;&amp; go test ./...</code> → ok。</li>
+    <li>工作区干净，master 与 origin/master 同步。</li>
+  </ul>
+</div>
+
+<h2>5. 残留风险 / 需人工复核点</h2>
+
+<div class="risk">
+  <strong>R1｜审计曾两次把用户 AC 当缺陷改掉（已回退，但机制性风险仍在）</strong>
+  <ul>
+    <li>事件：#11 把「系统 App 开关只按 com.android. 前缀过滤」改成 isSystem，误隐藏 Google/厂商预装 App；另有「新增订阅默认勾选」在 ViewModel 大修中被覆盖丢失。</li>
+    <li>现状：均已恢复并写入 <code>docs/020-AC_SYSTEM_APP_FILTER.md</code>，AGENTS.md 新增「commit message 必须记录 AC」规则。</li>
+    <li>复核建议：确认 <code>RoutePolicyScreen.kt</code> 的 filter 条件仍是 <code>startsWith("com.android.")</code>，且 <code>MainViewModel.addSubscription</code> 仍把新 id 加入 visibleGroups。</li>
+  </ul>
+</div>
+
+<div class="warn">
+  <strong>R2｜版本已升到 0.3.1，但尚未打 tag / 发布 Release</strong>
+  <p>最新 tag 仍是 <code>v0.3.0</code>（commit 1621754），HEAD 已在其后 6 个提交，versionCode=9 / versionName=0.3.1。若需要发版，需打 <code>v0.3.1</code> tag 触发 CI；不打则已装用户收不到这些修复。</p>
+</div>
+
+<div class="warn">
+  <strong>R3｜端到端验证覆盖有限</strong>
+  <p>AVD 上实际验证的只有：应用启动、订阅新增、重启后数据持久化、路由策略页可打开。以下 P1 修复<strong>没有</strong>逐项做 UI 端到端验证，仅靠单测与静态检查：</p>
+  <ul>
+    <li>#9 策略页进 DNS 子页再返回，staged 修改是否真的保留；</li>
+    <li>#12 新增 DNS 服务商空地址校验、删除在用服务商确认；</li>
+    <li>#13 常开 VPN（需系统设置配合）；</li>
+    <li>#18 白名单空集时不再建立隧道；</li>
+    <li>#5 域名策略与 domainResolution 的同步在真实页面切换中的表现。</li>
+  </ul>
+</div>
+
+<div class="warn">
+  <strong>R4｜MainViewModel 改动量大</strong>
+  <p>一轮修复中 MainViewModel.kt 净改动约 429 行（含写路径 Mutex 串行化、补偿写、服务快照随 Intent 传递、订阅刷新 replaceSubscriptionData 等），是全项目风险最高的文件。65 条单测中<strong>没有</strong>针对 ViewModel 写路径的专项单测（qa-build 曾指出此缺口，修复记录未明确补齐）。建议后续补 ViewModel 层单测或做一次完整手工回归。</p>
+</div>
+
+<div class="warn">
+  <strong>R5｜debug 广播方式已改变</strong>
+  <p>#42 修复后 debug receiver 使用 signature 级权限，原 <code>adb shell am broadcast</code> 不再可用，需改为 <code>run-as</code> 形式（README 已同步）。若你仍用旧 adb 命令做 VPN 冒烟测试，会失败。</p>
+</div>
+
+<div class="warn">
+  <strong>R6｜haze 依赖被完全删除而非替换</strong>
+  <p>#30/#40 移除了底栏手动模糊，并删除 haze 依赖。因为稳定版 haze 要求 Kotlin 2.4.20 / Compose 1.12.1 且移除 hazeEffect DSL，无法原地升级。若后续需要 Liquid Glass 效果，需专门评估。</p>
+</div>
+
+<div class="warn">
+  <strong>R7｜破坏性迁移保持（按用户决定）</strong>
+  <p>#20 不修：Room <code>fallbackToDestructiveMigration(dropAllTables = true)</code> + <code>exportSchema=false</code> 保持不变。任何 schema 变更都会静默清空用户数据。内测阶段可接受，正式发布前必须重新评估。</p>
+</div>
+
+<h2>6. 已确认无问题的部分</h2>
+<ul>
+  <li>ServerConfig 34 字段与 gobridge/core.go 逐项一致，双向映射齐全。</li>
+  <li>两级外键级联（订阅 → 节点 → 测速结果）正确且被测试覆盖。</li>
+  <li>导出黄金值确由 Go 生成；IPv6 双括号、VMess/sunray Base64 等与 Go 一致。</li>
+  <li>订阅 SSRF 防护（URL 校验、拨号期 IP 校验、10MB 限制、重定向校验、错误不泄凭据）到位。</li>
+  <li>AAR 契约 encodeDefaults=true 且 Go/Kotlin 字段一一对应。</li>
+  <li>依赖版本全部精确锁定；CI 权限、签名、ABI 校验链路完整。</li>
+</ul>
+
+</body>
+</html>
