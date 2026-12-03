@@ -18,8 +18,10 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.lightpeak.app.data.ExportFormatter
 import com.lightpeak.app.data.PolicyConfig
 import com.lightpeak.app.data.ServerConfig
+import com.lightpeak.app.data.SubscriptionConfig
 import com.lightpeak.app.data.newId
 import com.lightpeak.app.vm.MainViewModel
 import io.github.robinpcrd.cupertino.CupertinoText
@@ -28,8 +30,6 @@ import io.github.robinpcrd.cupertino.section.section
 import io.github.robinpcrd.cupertino.section.sectionTitle
 import io.github.robinpcrd.cupertino.section.switch
 import io.github.robinpcrd.cupertino.theme.CupertinoTheme
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 
 private val PROTOCOLS = listOf(
     "vless", "vmess", "trojan", "shadowsocks", "socks", "http",
@@ -145,7 +145,7 @@ fun ServerEditScreen(
                 labeledField("端口", draft.port) { draft = draft.copy(port = it.trim()) }
             }
             if (spec.needsSecret) {
-                labeledField(spec.secretLabel, draft.secret, sensitive = true) {
+                labeledField(spec.secretLabel, draft.secret) {
                     draft = draft.copy(secret = it.trim())
                 }
             }
@@ -173,7 +173,7 @@ fun ServerEditScreen(
                 }
                 "socks", "http" -> {
                     labeledField("用户名", draft.user) { draft = draft.copy(user = it.trim()) }
-                    labeledField("密码", draft.pass, sensitive = true) { draft = draft.copy(pass = it.trim()) }
+                    labeledField("密码", draft.pass) { draft = draft.copy(pass = it.trim()) }
                 }
                 "wireguard" -> {
                     labeledField("对端公钥", draft.peerKey) { draft = draft.copy(peerKey = it.trim()) }
@@ -336,7 +336,9 @@ fun SubscriptionEditScreen(
             if (error != null) labeledRow("错误", error ?: "")
         }
         section {
-            actionRow("复制订阅地址") { clipboard.setText(AnnotatedString(url)) }
+            actionRow("复制订阅地址") {
+                clipboard.setText(AnnotatedString(ExportFormatter.subscriptionUrl(SubscriptionConfig(id = subscriptionId, name = name, url = url))))
+            }
             if (original != null) {
                 val nodes = config.servers.filter { it.subscriptionId == subscriptionId }
                 actionRow(
@@ -433,7 +435,7 @@ fun PolicyEditScreen(
         }
         section(title = { CupertinoText("分享与链接".sectionTitle()) }) {
             actionRow("复制规则 JSON") {
-                clipboard.setText(AnnotatedString(Json.encodeToString(draft)))
+                clipboard.setText(AnnotatedString(ExportFormatter.policyJson(draft)))
             }
         }
         if (original != null) {

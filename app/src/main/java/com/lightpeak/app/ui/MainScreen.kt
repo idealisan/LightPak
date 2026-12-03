@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,9 +31,6 @@ import com.lightpeak.app.data.DnsProviderConfig
 import com.lightpeak.app.data.newId
 import com.lightpeak.app.vm.MainViewModel
 import kotlinx.coroutines.launch
-import dev.chrisbanes.haze.hazeEffect
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 import io.github.robinpcrd.cupertino.CupertinoScaffold
 import io.github.robinpcrd.cupertino.CupertinoAlertDialog
 import io.github.robinpcrd.cupertino.CupertinoButton
@@ -94,6 +92,9 @@ data class TopBarActionSpec(
 @OptIn(ExperimentalCupertinoApi::class)
 @Composable
 fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
+    // Room's first emission is async; don't render list screens with an empty
+    // config on the very first frame (that flashes "还没有服务器/订阅").
+    val configLoaded by vm.configLoaded.collectAsState()
     val titles = listOf("全局", "服务器", "订阅", "策略")
     val icons = listOf(
         CupertinoIcons.Filled.House,
@@ -133,6 +134,7 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
     var serverDraft by remember { mutableStateOf<com.lightpeak.app.data.ServerConfig?>(null) }
     var policyDraft by remember { mutableStateOf<com.lightpeak.app.data.PolicyConfig?>(null) }
     var dnsProviderDraft by remember { mutableStateOf<DnsProviderConfig?>(null) }
+    var routePolicyDraft by remember { mutableStateOf<RoutePolicyDraft?>(null) }
     // Selection is staged here: rows only move the checkmark, the top-bar Save
     // button applies it. Back discards it.
     var choicePending by remember { mutableStateOf<String?>(null) }
@@ -140,8 +142,10 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
         "domain" -> ChoiceSpec(
             title = "域名策略",
             options = listOf("原样使用" to "asis", "未匹配时解析为 IP" to "ipifnonmatch"),
-            current = vm.config.value.global.domainStrategy,
-            onSelect = { value -> vm.updateGlobal { cfg -> cfg.copy(domainStrategy = value) } },
+            // domainResolution is the single source of truth; domainStrategy is
+            // derived from it in the VM (qa-vm).
+            current = if (vm.config.value.domainResolution == "resolve") "ipifnonmatch" else "asis",
+            onSelect = { value -> vm.setDomainResolution(if (value == "ipifnonmatch") "resolve" else "none") },
         )
         "dns" -> ChoiceSpec(
             title = "DNS 预设",
@@ -179,6 +183,7 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
             serverDraft = null
             policyDraft = null
             dnsProviderDraft = null
+            routePolicyDraft = null
         }
     }
 
@@ -193,6 +198,7 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
         serverDraft = null
         policyDraft = null
         dnsProviderDraft = null
+        routePolicyDraft = null
         choicePending = null
     }
 
@@ -237,6 +243,8 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
     }
 
     fun deleteDnsProvider(id: String) {
+        // pop() clears the staged value, so restore the fallback afterwards.
+        val staged = if (choicePending == "custom:$id") "system" else choicePending
         vm.updateGlobal { g ->
             val wasActive = g.dnsProviderId == id
             g.copy(
@@ -246,8 +254,8 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
                 dnsCustom = if (wasActive) "" else g.dnsCustom,
             )
         }
-        if (choicePending == "custom:$id") choicePending = null
         pop()
+        choicePending = staged
     }
 
     /** DNS preset page extras: add button, custom provider rows with edit chevrons. */
@@ -294,10 +302,8 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
     }
 
     val glassColor = CupertinoTheme.colorScheme.tertiarySystemBackground.copy(alpha = 0.72f)
-    val hazeState = rememberHazeState()
 
     CupertinoScaffold(
-        modifier = Modifier.hazeSource(hazeState),
         containerColor = CupertinoTheme.colorScheme.secondarySystemBackground,
         appBarsBlurAlpha = 0.3f,
         // The library's LocalNavigationTitleVisible gets stuck when a LazyColumn recycles
@@ -441,7 +447,6 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
         },
         bottomBar = {
             CupertinoNavigationBar(
-                modifier = Modifier.hazeEffect(hazeState) {},
                 isTranslucent = false,
                 isTransparent = false,
                 divider = {},
@@ -517,6 +522,8 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
                     cancel(onClick = { vm.cancelRemoveSubscriptions() }) { CupertinoText("取消") }
                 }
             }
+            // Room's first emission is still pending; skip list rendering.
+            if (!configLoaded) return@Box
             AnimatedContent(
                 targetState = NavEntry(route, stack.size),
                 transitionSpec = {
@@ -554,7 +561,9 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
                     "group-filter" -> GroupFilterPage(vm, bottomPadding, { pop() }) { editSaveAction = it }
                     "route-policy" -> RoutePolicyPage(
                         vm, bottomPadding, { pop() },
-                        { name ->
+                        draft = routePolicyDraft,
+                        onDraftChange = { routePolicyDraft = it },
+                        onNavigate = { name ->
                             if (name == "dns") {
                                 val g = vm.config.value.global
                                 choicePending = if (g.dnsProviderId.isNotBlank()) {
@@ -583,7 +592,17 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
                         bottomPadding,
                         { dnsProviderDraft = it },
                         { saveDnsProvider(it) },
-                        { current.id?.let(::deleteDnsProvider) },
+                        { current.id?.let { id ->
+                            val inUse = vm.config.value.global.dnsProviderId == id
+                            pendingDestructive = MenuActionSpec(
+                                label = if (inUse) {
+                                    "该服务商正在使用，删除后将恢复为系统 DNS。确认删除？"
+                                } else {
+                                    "确认删除该 DNS 服务商？"
+                                },
+                                destructive = true,
+                            ) { deleteDnsProvider(id) }
+                        } },
                     ) { editSaveAction = it }
                     "server-edit" -> ServerEditScreen(
                         vm, current.id ?: "", serverDraft, { serverDraft = it }, bottomPadding, back,

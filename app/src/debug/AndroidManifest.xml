@@ -1,9 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 仅 debug 构建存在：限制同机第三方 App 随便触发 VPN 启停/测试写。 -->
+    <permission
+        android:name="com.lightpeak.app.permission.DEBUG_START"
+        android:protectionLevel="signature" />
     <application>
-        <!-- 仅 debug 构建：方便 adb 直接触发 VPN 服务做端到端验证。 -->
+        <!-- 仅 debug 构建：方便 adb 直接触发 VPN 服务做端到端验证。
+             由于上面的 signature 权限，adb 需先 run-as 到本应用再发广播（见 README）。 -->
         <receiver
             android:name=".vpn.DebugStartReceiver"
-            android:exported="true" />
+            android:exported="true"
+            android:permission="com.lightpeak.app.permission.DEBUG_START" />
     </application>
 </manifest>

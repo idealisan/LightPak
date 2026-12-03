@@ -29,22 +29,23 @@
 - **文档默认纳入版本控制**：本项目的 `docs/` 下文档需要提交（不被 gitignore 排除），不要因为"文档一般不提交"而把文档留在未跟踪状态。新增/更新文档后主动 commit 并 push。
 - 如果项目有 GitHub Actions workflow，完成一个功能后发布 Release 以触发 CI 构建。Release 只由 `v*` tag 触发的独立 release job 创建；build job 的 token 只有 `contents: read`，写权限只在 release job 上授予。
 - tag 推送前 CI 会断言 `v${versionName} == github.ref_name`，上传/发布前用 `apksigner verify` 校验签名，失败即中止。
+- 打 `v*` tag 前必须同时递增 `versionCode` 与 `versionName`；CI 另断言 `versionCode` 大于上一个 tag 的值，避免已安装用户收不到更新。
 
 ## 配置与数据安全
 
-- 绝不读写用户的真实配置；Android 配置只保存在 app-private 的 `filesDir` 下，测试使用独立临时目录。
-- 加载失败时保留原文件，不自动备份、不覆盖；不做 `.bak` 备份机制。`ConfigRepository` 用 `persistBlocked` 在解析/读取失败后拒绝后续 `save()`，防止覆盖原文件。
+- 绝不读写用户的真实配置；Android 配置只保存在 app-private 的 `databases/` 下（见下条 Room 说明），测试使用独立临时目录。
+- 配置保存在 app-private `databases/lightpeak.db`（Room/SQLite），不读写用户真实配置，不做 `.bak` 备份；`ConfigRepository` 所有写方法返回 `Result`，失败必须上报 UI，禁止静默吞错。内测阶段采用 `fallbackToDestructiveMigration(dropAllTables=true)`，DB 损坏/版本冲突时重建，不做迁移（用户已决定，内测允许丢数据从头开始）。
 - 分享链接与订阅内容含明文凭据，按密码对待。
 
 ## UI 硬规则：严格复刻 iOS 风格
 
 - **UI 组件一律使用 compose-cupertino**（`io.github.robinpcrd:cupertino`，版本固定在 `gradle/libs.versions.toml`），不要自绘控件，也不要用 Material 3 默认组件外观。
-- 页面结构：`CupertinoTheme` → `CupertinoScaffold` → `CupertinoTopAppBar` + `CupertinoNavigationBar`（五个 tab：全局 / 服务器 / 订阅 / 策略 / 日志）+ LazyColumn 的 `section { link / switch }` DSL。
+- 页面结构：`CupertinoTheme` → `CupertinoScaffold` → `CupertinoTopAppBar` + `CupertinoNavigationBar`（四个 tab：全局 / 服务器 / 订阅 / 策略；日志入口见下条例外）+ LazyColumn 的 `section { link / switch }` DSL。
 - **日志入口的例外**：用户已明确要求把「日志」从底部 tab 移到「全局」页的二级入口（全局页「查看日志」link），底部导航现在是四个 tab（全局/服务器/订阅/策略）。这不是遗漏，不要擅自加回第五个 tab。
 - 遵循 Apple HIG：Large Title、分组列表、iOS Switch、44pt 触控目标、`sp` 字体缩放（Dynamic Type）、深色模式、安全区与横竖屏。
 - SF Pro / SF Symbols 不可直接分发：使用库自带的 `CupertinoIcons` 矢量图标，保持单色与 filled 选中态。
 - `CupertinoScaffold` 已提供顶栏/底栏的模糊与半透明效果（近似 Liquid Glass），不要自己再套一层。
-- 信息架构以 sun-ray GUI 的五个 tab 为准，不另起一套布局。
+- 信息架构对齐 sun-ray GUI，底部导航为四个 tab（日志入口见上条例外），不另起一套布局。
 
 ## AVD 交互：用布局参数定位，不要看图找坐标
 

@@ -9,6 +9,10 @@ plugins {
 // 双架构：默认 arm64-v8a；x86_64 用 -Plightpeak.abi=x86_64
 // PowerShell 里可用环境变量 ORG_GRADLE_PROJECT_lightpeak.abi=x86_64
 val buildAbi = (findProperty("lightpeak.abi") as String?) ?: "arm64-v8a"
+val supportedAbis = setOf("arm64-v8a", "x86_64")
+require(buildAbi in supportedAbis) {
+    "lightpeak.abi 必须是 $supportedAbis 之一，当前为 '$buildAbi'"
+}
 
 android {
     namespace = "com.lightpeak.app"
@@ -18,8 +22,8 @@ android {
         applicationId = "com.lightpeak.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.3.0"
+        versionCode = 9
+        versionName = "0.3.1"
 
         ndk {
             abiFilters += buildAbi
@@ -97,7 +101,6 @@ dependencies {
 
     // iOS 风格组件库（活跃 fork；POM 声明 Kotlin 2.2.10 / JetBrains Compose 1.9.3，见 libs.versions.toml）
     implementation(libs.cupertino)
-    implementation(libs.haze)
 
     // xray-core engine built by gomobile; see gobridge/.
     val xrayAar = if (buildAbi == "x86_64") "libs/xray-x86_64.aar" else "libs/xray.aar"

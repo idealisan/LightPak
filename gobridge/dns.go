@@ -71,7 +71,12 @@ func buildDNSConfig(g *globalConfig) map[string]any {
 	if len(servers) == 0 {
 		return nil
 	}
-	list := []any{map[string]any{"address": "localhost", "skipFallback": true}}
+	// skipFallback 只对命中 domains 的域名生效；没有 domains 时这个 localhost
+	// 上游永远不会被选中，.local/.lan/dotless 仍会发给远端 DNS。复用路由侧同一份
+	// 本地域名列表，保证「本地名本地解析、公网名走所选上游」的注释与行为一致。
+	list := []any{map[string]any{
+		"address": "localhost", "skipFallback": true, "domains": localDomainRules,
+	}}
 	for _, addr := range servers {
 		list = append(list, map[string]any{"address": addr})
 	}

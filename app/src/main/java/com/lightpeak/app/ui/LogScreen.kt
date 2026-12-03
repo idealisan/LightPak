@@ -7,12 +7,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.lightpeak.app.BuildConfig
+import com.lightpeak.app.data.ExportFormatter
 import com.lightpeak.app.vm.MainViewModel
 import io.github.robinpcrd.cupertino.CupertinoText
 import io.github.robinpcrd.cupertino.ExperimentalCupertinoApi
@@ -33,16 +39,31 @@ fun LogScreen(
     }
     val scrollState = rememberScrollState()
     val overscroll = rememberCupertinoOverscrollEffect()
-
+    // Only follow new logs while the user is already at the bottom; scrolling
+    // back to read history must not be yanked down by the next log line.
+    var followBottom by remember { mutableStateOf(true) }
+    var autoScrolling by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        snapshotFlow { scrollState.value to scrollState.maxValue }
+            .collect { (value, max) ->
+                if (scrollState.isScrollInProgress && !autoScrolling) {
+                    followBottom = max <= 0 || value >= max - 16
+                }
+            }
+    }
     LaunchedEffect(text.length) {
-        scrollState.animateScrollTo(scrollState.maxValue)
+        if (followBottom) {
+            autoScrolling = true
+            scrollState.animateScrollTo(scrollState.maxValue)
+            autoScrolling = false
+        }
     }
 
     LaunchedEffect(Unit) {
         onRegisterActions(
             listOf(
                 MenuActionSpec("复制全部日志") {
-                    clipboard.setText(AnnotatedString(logs.joinToString("\n")))
+                    clipboard.setText(AnnotatedString(ExportFormatter.logText(logs)))
                 },
                 MenuActionSpec("清空日志", destructive = true) { vm.clearLogs() },
             ),

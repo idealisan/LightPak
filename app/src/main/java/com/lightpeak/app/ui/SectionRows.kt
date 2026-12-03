@@ -27,9 +27,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.robinpcrd.cupertino.CupertinoDropdownMenu
 import io.github.robinpcrd.cupertino.CupertinoIcon
@@ -61,8 +60,14 @@ fun LazySectionScope.labeledRow(label: String, value: String) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            CupertinoText(label)
-            CupertinoText(value, color = CupertinoTheme.colorScheme.label)
+            CupertinoText(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            CupertinoText(
+                value,
+                color = CupertinoTheme.colorScheme.label,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -72,7 +77,6 @@ fun LazySectionScope.labeledRow(label: String, value: String) {
 fun LazySectionScope.labeledField(
     label: String,
     value: String,
-    sensitive: Boolean = false,
     placeholder: String? = null,
     onChange: (String) -> Unit,
 ) {
@@ -94,11 +98,6 @@ fun LazySectionScope.labeledField(
                     textAlign = TextAlign.End,
                 ),
                 cursorBrush = SolidColor(CupertinoTheme.colorScheme.accent),
-                visualTransformation = if (sensitive) {
-                    PasswordVisualTransformation()
-                } else {
-                    VisualTransformation.None
-                },
                 modifier = Modifier.width(FieldValueWidth),
                 decorationBox = { innerTextField ->
                     Box(contentAlignment = Alignment.CenterEnd) {
@@ -207,7 +206,7 @@ private fun ServerRowContent(
                 modifier = Modifier.height(20.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                CupertinoText(title, maxLines = 1)
+                CupertinoText(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Box(
                 modifier = Modifier.height(16.dp),
@@ -217,6 +216,8 @@ private fun ServerRowContent(
                     caption,
                     modifier = Modifier.offset(y = 2.dp),
                     maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                     style = CupertinoTheme.typography.body.copy(
                         fontSize = CupertinoTheme.typography.body.fontSize * 2f / 3f,
                     ),
@@ -394,10 +395,12 @@ fun LazySectionScope.swipeableSubscriptionRow(
                             onClick = onEdit,
                         ),
                 ) {
-                    CupertinoText(title, maxLines = 1)
+                    CupertinoText(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     CupertinoText(
                         caption,
                         maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                         style = CupertinoTheme.typography.body.copy(
                             fontSize = CupertinoTheme.typography.body.fontSize * 2f / 3f,
                         ),
@@ -436,11 +439,10 @@ fun LazySectionScope.selectableServerRow(
             caption = caption,
             active = false,
             checked = checked,
-            modifier = Modifier
-                .padding(padding)
-                .clickable { onCheckedChange(!checked) },
+            modifier = Modifier.padding(padding),
+            // Single click handler: both text and chevron toggle the same item.
             onSetActive = { onCheckedChange(!checked) },
-            onEdit = {},
+            onEdit = { onCheckedChange(!checked) },
         )
     }
 }
@@ -463,8 +465,15 @@ fun LazySectionScope.selectableRow(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                CupertinoText(title)
-                if (caption != null) CupertinoText(caption)
+                CupertinoText(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (caption != null) {
+                    CupertinoText(
+                        caption,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             if (checked) {
                 CupertinoIcon(

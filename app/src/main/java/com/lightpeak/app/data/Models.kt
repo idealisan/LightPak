@@ -66,7 +66,7 @@ data class DnsProviderConfig(
 
 @Serializable
 data class ServerConfig(
-    // 外部导入的旧配置可能没有 id；给默认值让整份配置仍可解析，由 load() 统一补号。
+    // 外部导入的旧配置可能没有 id；给默认值让整份配置仍可解析。
     val id: String = "",
     @SerialName("subscriptionId") val subscriptionId: String = "",
     val name: String = "",

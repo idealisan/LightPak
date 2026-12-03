@@ -65,6 +65,17 @@ private data class AppEntry(
     val isSystem: Boolean,
 )
 
+/** Staged route-policy state, lifted to MainScreen so child-page visits never discard it. */
+data class RoutePolicyDraft(
+    val routeMode: String,
+    val domainResolution: String,
+    val whitelist: Set<String>,
+    val blacklist: Set<String>,
+    val routeAds: Boolean,
+    val query: String = "",
+    val showAndroidSystemApps: Boolean = false,
+)
+
 private val ROUTE_MODES = listOf(
     "按目标地址白名单走代理" to "dest-whitelist",
     "按目标地址黑名单不走代理" to "dest-blacklist",
@@ -185,13 +196,13 @@ private fun LazySectionScope.appRow(
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    // Two lines so packages sharing a prefix stay distinguishable.
                     CupertinoText(
                         app.packageName,
                         style = CupertinoTheme.typography.caption1.copy(
                             color = CupertinoTheme.colorScheme.secondaryLabel,
                         ),
-                        maxLines = 1,
-                        softWrap = false,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -224,6 +235,8 @@ fun RoutePolicyPage(
     vm: MainViewModel,
     bottomPadding: Dp,
     onBack: () -> Unit,
+    draft: RoutePolicyDraft? = null,
+    onDraftChange: (RoutePolicyDraft) -> Unit = {},
     onNavigate: (String) -> Unit = {},
     onRegisterSave: ((() -> Unit) -> Unit)? = null,
 ) {
@@ -231,15 +244,32 @@ fun RoutePolicyPage(
     val context = LocalContext.current
     val haptic = rememberSwitchHaptic()
 
-    // Staged values: the persisted config is untouched until Save.
-    var routeMode by remember { mutableStateOf(config.routeMode) }
-    var domainResolution by remember { mutableStateOf(config.domainResolution) }
-    var whitelist by remember { mutableStateOf(config.appWhitelist) }
-    var blacklist by remember { mutableStateOf(config.appBlacklist) }
-    var routeAds by remember { mutableStateOf(config.global.routeAds) }
-    var query by remember { mutableStateOf("") }
+    // Staged values: the persisted config is untouched until Save. They are
+    // mirrored to MainScreen so leaving for DNS and coming back keeps them.
+    val initial = draft ?: RoutePolicyDraft(
+        routeMode = config.routeMode,
+        domainResolution = config.domainResolution,
+        whitelist = config.appWhitelist,
+        blacklist = config.appBlacklist,
+        routeAds = config.global.routeAds,
+    )
+    var routeMode by remember { mutableStateOf(initial.routeMode) }
+    var domainResolution by remember { mutableStateOf(initial.domainResolution) }
+    var whitelist by remember { mutableStateOf(initial.whitelist) }
+    var blacklist by remember { mutableStateOf(initial.blacklist) }
+    var routeAds by remember { mutableStateOf(initial.routeAds) }
+    var query by remember { mutableStateOf(initial.query) }
     // Display-only preference; not persisted in the config model.
-    var showAndroidSystemApps by remember { mutableStateOf(false) }
+    var showAndroidSystemApps by remember { mutableStateOf(initial.showAndroidSystemApps) }
+
+    LaunchedEffect(routeMode, domainResolution, whitelist, blacklist, routeAds, query, showAndroidSystemApps) {
+        onDraftChange(
+            RoutePolicyDraft(
+                routeMode, domainResolution, whitelist, blacklist, routeAds,
+                query, showAndroidSystemApps,
+            ),
+        )
+    }
     // Measured on the AVD: card margin 18dp + row inset 19dp per side. The
     // remaining width is split by the icon, gap and fixed checkmark slot.
     val appTextMaxWidth = LocalConfiguration.current.screenWidthDp.dp -
@@ -364,11 +394,19 @@ fun RoutePolicyPage(
             }) {
                 switch(
                     checked = showAndroidSystemApps,
-                    onCheckedChange = { showAndroidSystemApps = it },
+                    onCheckedChange = { checked ->
+                        showAndroidSystemApps = checked
+                        // Hidden system apps must not stay silently selected.
+                        if (!checked) {
+                            val systemPackages = apps.filter { it.isSystem }.map { it.packageName }.toSet()
+                            if (isWhitelist) whitelist = whitelist - systemPackages
+                            else blacklist = blacklist - systemPackages
+                        }
+                    },
                     title = { CupertinoText("显示安卓系统 App") },
                 )
                 systemApps
-                    .filter { showAndroidSystemApps || !it.packageName.startsWith("com.android.") }
+                    .filter { showAndroidSystemApps }
                     .forEach { app ->
                     appRow(
                         app = app,
@@ -413,7 +451,20 @@ fun DnsProviderEditPage(
     onRegisterSave: ((() -> Unit) -> Unit)? = null,
 ) {
     val overscroll = rememberCupertinoOverscrollEffect()
-    LaunchedEffect(draft) { onRegisterSave?.invoke({ onSave(draft) }) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun save() {
+        if (draft.addresses.isEmpty() || draft.addresses.any { it.isBlank() }) {
+            error = "请填写至少一个 DNS 地址"
+            return
+        }
+        onSave(draft)
+    }
+
+    LaunchedEffect(draft) {
+        error = null
+        onRegisterSave?.invoke({ save() })
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -426,6 +477,10 @@ fun DnsProviderEditPage(
             labeledField("名称", draft.name, placeholder = "自定义 DNS") {
                 onDraftChange(draft.copy(name = it))
             }
+        }
+
+        section {
+            if (error != null) labeledRow("错误", error ?: "")
         }
 
         section(title = { CupertinoText("类型".sectionTitle()) }) {

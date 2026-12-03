@@ -252,13 +252,14 @@ class AppDatabaseTest {
     }
 
     @Test
-    fun globalVisibleGroupsJsonColumnRoundTrips() = runBlocking {
-        globalConfigDao.upsert(GlobalConfigEntity())
-        globalConfigDao.setVisibleGroups(listOf("sub1", "sub2"))
+    fun visibleGroupsAreReadFromVisibleGroupsTable() = runBlocking {
+        // 生产读取路径是 visible_groups 表；global_config.visibleGroups 是永不写入的冗余列。
+        visibleGroupDao.replaceAll(listOf("sub1", "sub2"))
 
-        assertEquals(
-            listOf("sub1", "sub2"),
-            globalConfigDao.get()!!.visibleGroups,
-        )
+        assertEquals(listOf("sub1", "sub2"), visibleGroupDao.getAll().sorted())
+        assertEquals(listOf("sub1", "sub2"), visibleGroupDao.observeAll().first().sorted())
+
+        globalConfigDao.upsert(GlobalConfigEntity())
+        assertTrue(globalConfigDao.get()!!.visibleGroups.isEmpty())
     }
 }

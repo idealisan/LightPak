@@ -14,8 +14,8 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.withContext
 
 /**
@@ -44,6 +44,8 @@ internal data class GlobalState(
 internal interface ConfigStore {
     /** One-shot snapshot for service-layer callers that cannot collect a Flow. */
     suspend fun snapshot(): AppConfig
+    /** 任一配置表发生已提交写入时发射一次；事务内多表变更合并为一次。 */
+    fun observeChanges(): Flow<Unit>
     fun observeState(): Flow<GlobalState>
     fun observeServers(): Flow<List<ServerConfig>>
     fun observeSubscriptions(): Flow<List<SubscriptionConfig>>
@@ -54,6 +56,8 @@ internal interface ConfigStore {
 
     /** 单事务读改写 global_config 单行（仅用于 updateGlobal）。 */
     suspend fun updateState(block: (GlobalState) -> GlobalState)
+    /** 单事务：读改写 global 行并整体替换 dns_providers。 */
+    suspend fun updateStateAndDnsProviders(block: (GlobalConfig) -> GlobalConfig)
     suspend fun setActive(id: String)
     suspend fun setRouteMode(mode: String)
     suspend fun setDomainResolution(value: String)
@@ -71,6 +75,14 @@ internal interface ConfigStore {
     suspend fun updateResults(map: Map<String, ServerResult>)
     suspend fun upsertDnsProvider(p: DnsProviderConfig)
     suspend fun deleteDnsProvider(id: String)
+    /** 单事务：删差集旧节点、upsert 新节点、更新订阅行并切换 activeId。 */
+    suspend fun replaceSubscriptionData(
+        subId: String,
+        staleIds: Set<String>,
+        incoming: List<ServerConfig>,
+        updatedSub: SubscriptionConfig,
+        activeId: String,
+    )
 }
 
 /**
@@ -95,42 +107,20 @@ class ConfigRepository internal constructor(
      */
     fun currentConfig(): AppConfig = runBlocking(io) { store.snapshot() }
 
-    /** 多表聚合：任一表变化都发出一份完整的 AppConfig。 */
-    fun observeConfig(): Flow<AppConfig> {
-        val core = combine(
-            store.observeState(),
-            store.observeServers(),
-            store.observeSubscriptions(),
-            store.observeResults(),
-        ) { state, servers, subscriptions, results ->
-            Core(state, servers, subscriptions, results)
-        }
-        val extras = combine(
-            store.observeVisibleGroups(),
-            store.observePolicies(),
-            store.observeDnsProviders(),
-        ) { groups, policies, dnsProviders ->
-            Extras(groups, policies, dnsProviders)
-        }
-        return combine(core, extras) { c, e -> assemble(c, e) }
-    }
-
-    private fun assemble(c: Core, e: Extras): AppConfig = AppConfig(
-        global = c.state.global.copy(policies = e.policies, dnsProviders = e.dnsProviders),
-        servers = c.servers,
-        subscriptions = c.subscriptions,
-        activeId = c.state.activeId,
-        results = c.results,
-        // 未分组始终可见；visible_groups 表只存被勾选的订阅分组。
-        visibleGroups = e.groups + UNGROUPED_GROUP,
-        routeMode = c.state.routeMode,
-        domainResolution = c.state.domainResolution,
-        appWhitelist = c.state.appWhitelist,
-        appBlacklist = c.state.appBlacklist,
-    )
+    /**
+     * 多表聚合：每次已提交的写事务只做一次事务内快照。
+     * 不用多表 combine，避免各表 Flow 分别重发导致「节点已删但结果还在」的中间态。
+     */
+    fun observeConfig(): Flow<AppConfig> = store.observeChanges()
+        .mapLatest { withContext(io) { store.snapshot() } }
 
     suspend fun updateGlobal(block: (GlobalConfig) -> GlobalConfig): Result<Unit> = write {
         store.updateState { state -> state.copy(global = block(state.global)) }
+    }
+
+    /** 单事务写 global 行 + dns_providers；block 收到的 GlobalConfig 含当前 dnsProviders。 */
+    suspend fun atomicUpdateGlobalWithDns(block: (GlobalConfig) -> GlobalConfig): Result<Unit> = write {
+        store.updateStateAndDnsProviders(block)
     }
 
     suspend fun setActive(id: String): Result<Unit> = write { store.setActive(id) }
@@ -166,6 +156,17 @@ class ConfigRepository internal constructor(
         store.deleteSubscriptions(ids)
     }
 
+    /** 单事务替换订阅数据：仅删差集节点，保留其余节点的测速结果。 */
+    suspend fun replaceSubscriptionData(
+        subId: String,
+        staleIds: Set<String>,
+        incoming: List<ServerConfig>,
+        updatedSub: SubscriptionConfig,
+        activeId: String,
+    ): Result<Unit> = write {
+        store.replaceSubscriptionData(subId, staleIds, incoming, updatedSub, activeId)
+    }
+
     suspend fun setVisibleGroups(ids: Set<String>): Result<Unit> = write {
         // 表里只存订阅分组；UNGROUPED 在读取侧注入。
         store.setVisibleGroups(ids - UNGROUPED_GROUP)
@@ -189,20 +190,12 @@ class ConfigRepository internal constructor(
 
     private suspend fun write(action: suspend () -> Unit): Result<Unit> =
         runCatching { withContext(io) { action() } }
-
-    private data class Core(
-        val state: GlobalState,
-        val servers: List<ServerConfig>,
-        val subscriptions: List<SubscriptionConfig>,
-        val results: Map<String, ServerResult>,
-    )
-
-    private data class Extras(
-        val groups: Set<String>,
-        val policies: List<PolicyConfig>,
-        val dnsProviders: List<DnsProviderConfig>,
-    )
 }
+
+private val CONFIG_TABLES = arrayOf(
+    "global_config", "subscriptions", "servers", "policies",
+    "server_results", "visible_groups", "dns_providers",
+)
 
 /** Room 实现：DAO 的 Flow<Entity> 映射成领域模型，写在 Dispatchers.IO 上由 Repository 保证。 */
 private class RoomConfigStore(context: Context) : ConfigStore {
@@ -219,22 +212,20 @@ private class RoomConfigStore(context: Context) : ConfigStore {
     private val groupDao = db.visibleGroupDao()
     private val dnsDao = db.dnsProviderDao()
 
-    override suspend fun snapshot(): AppConfig {
+    override fun observeChanges(): Flow<Unit> =
+        db.invalidationTracker.createFlow(*CONFIG_TABLES, emitInitialState = true).map { }
+
+    /** 事务内一次性读取所有表，保证 servers/results/activeId 来自同一快照。 */
+    override suspend fun snapshot(): AppConfig = db.withTransaction {
         val state = globalDao.get()?.toGlobalState() ?: GlobalState()
-        return AppConfig(
-            global = state.global.copy(
-                policies = policyDao.getAll().map { it.toModel() },
-                dnsProviders = dnsDao.getAll().map { it.toModel() },
-            ),
+        assembleAppConfig(
+            state = state,
             servers = serverDao.getAll().map { it.toModel() },
             subscriptions = subscriptionDao.getAll().map { it.toModel() },
-            activeId = state.activeId,
             results = resultDao.getAll().associate { it.serverId to it.toModel() },
-            visibleGroups = groupDao.getAll().toSet() + UNGROUPED_GROUP,
-            routeMode = state.routeMode,
-            domainResolution = state.domainResolution,
-            appWhitelist = state.appWhitelist,
-            appBlacklist = state.appBlacklist,
+            groups = groupDao.getAll().toSet(),
+            policies = policyDao.getAll().map { it.toModel() },
+            dnsProviders = dnsDao.getAll().map { it.toModel() },
         )
     }
 
@@ -268,6 +259,28 @@ private class RoomConfigStore(context: Context) : ConfigStore {
         db.withTransaction {
             val entity = globalDao.get() ?: GlobalConfigEntity()
             globalDao.upsert(entity.withGlobalState(block(entity.toGlobalState())))
+        }
+    }
+
+    override suspend fun updateStateAndDnsProviders(block: (GlobalConfig) -> GlobalConfig) {
+        db.withTransaction {
+            val entity = globalDao.get() ?: GlobalConfigEntity()
+            val state = entity.toGlobalState()
+            val current = state.global.copy(
+                dnsProviders = dnsDao.getAll().map { it.toModel() },
+            )
+            val next = block(current)
+            globalDao.upsert(entity.withGlobalState(state.copy(global = next)))
+            dnsDao.deleteAll()
+            dnsDao.upsertAll(next.dnsProviders.mapIndexed { index, p ->
+                DnsProviderEntity(
+                    id = p.id,
+                    position = index,
+                    name = p.name,
+                    type = p.type,
+                    addresses = p.addresses,
+                )
+            })
         }
     }
 
@@ -313,6 +326,25 @@ private class RoomConfigStore(context: Context) : ConfigStore {
         db.withTransaction { subscriptionDao.deleteByIds(ids.toList()) }
     }
 
+    override suspend fun replaceSubscriptionData(
+        subId: String,
+        staleIds: Set<String>,
+        incoming: List<ServerConfig>,
+        updatedSub: SubscriptionConfig,
+        activeId: String,
+    ) {
+        db.withTransaction {
+            // 只允许删除确实属于该订阅的节点，避免误删未分组节点及其测速结果。
+            val owned = serverDao.getBySubscription(subId).map { it.id }.toSet()
+            val toDelete = staleIds intersect owned
+            if (toDelete.isNotEmpty()) serverDao.deleteByIds(toDelete.toList())
+            incoming.forEach { serverDao.upsert(it.toEntity()) }
+            subscriptionDao.upsert(updatedSub.copy(id = subId).toEntity())
+            ensureGlobalRow()
+            globalDao.setActiveId(activeId)
+        }
+    }
+
     override suspend fun setVisibleGroups(ids: Set<String>) =
         groupDao.replaceAll(ids.toList())
 
@@ -352,6 +384,30 @@ private class RoomConfigStore(context: Context) : ConfigStore {
 
     override suspend fun deleteDnsProvider(id: String) = dnsDao.deleteById(id)
 }
+
+// ---- 唯一组装入口：observeConfig 与 snapshot 共用，避免两处逻辑漂移 ----
+
+internal fun assembleAppConfig(
+    state: GlobalState,
+    servers: List<ServerConfig>,
+    subscriptions: List<SubscriptionConfig>,
+    results: Map<String, ServerResult>,
+    groups: Set<String>,
+    policies: List<PolicyConfig>,
+    dnsProviders: List<DnsProviderConfig>,
+): AppConfig = AppConfig(
+    global = state.global.copy(policies = policies, dnsProviders = dnsProviders),
+    servers = servers,
+    subscriptions = subscriptions,
+    activeId = state.activeId,
+    results = results,
+    // 未分组始终可见；visible_groups 表只存被勾选的订阅分组。
+    visibleGroups = groups + UNGROUPED_GROUP,
+    routeMode = state.routeMode,
+    domainResolution = state.domainResolution,
+    appWhitelist = state.appWhitelist,
+    appBlacklist = state.appBlacklist,
+)
 
 // ---- Entity <-> 领域模型映射 ----
 
@@ -413,7 +469,7 @@ private fun GlobalConfigEntity.withGlobalState(state: GlobalState) = copy(
     appBlacklist = state.appBlacklist.toList(),
 )
 
-private fun ServerEntity.toModel() = ServerConfig(
+internal fun ServerEntity.toModel() = ServerConfig(
     id = id,
     subscriptionId = subscriptionId ?: "",
     name = name,
@@ -450,7 +506,7 @@ private fun ServerEntity.toModel() = ServerConfig(
     spiderX = spiderX,
 )
 
-private fun ServerConfig.toEntity() = ServerEntity(
+internal fun ServerConfig.toEntity() = ServerEntity(
     id = id,
     subscriptionId = subscriptionId.ifBlank { null },
     name = name,

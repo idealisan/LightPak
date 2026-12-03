@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -97,6 +98,47 @@ class ConfigRepositoryTest {
 
         assertEquals(2, emissions.size)
         assertEquals(1, emissions[1].servers.size)
+    }
+
+    @Test
+    fun deleteServers_emitsOnceWithConsistentState() = runBlocking {
+        store.servers.value = listOf(ServerConfig(id = "s1"), ServerConfig(id = "s2"))
+        store.results.value = mapOf(
+            "s1" to ServerResult(latencyMs = 1),
+            "s2" to ServerResult(latencyMs = 2),
+        )
+        val emissions = mutableListOf<AppConfig>()
+        val job = launch(Dispatchers.Unconfined) {
+            repo.observeConfig().take(2).collect { emissions += it }
+        }
+
+        repo.deleteServers(setOf("s1"))
+        job.join()
+
+        // 一次写只发一份配置，且节点与其测速结果同步消失。
+        assertEquals(2, emissions.size)
+        assertEquals(listOf("s2"), emissions[1].servers.map { it.id })
+        assertEquals(setOf("s2"), emissions[1].results.keys)
+    }
+
+    @Test
+    fun serverConfig_allFieldsRoundTripThroughEntity() {
+        val server = ServerConfig(
+            id = "id-1", subscriptionId = "sub-1", name = "all-fields", protocol = "vless",
+            address = "1.2.3.4", port = "8443", secret = "sec", method = "aes-256-gcm",
+            user = "u", pass = "p", peerKey = "pk", flow = "xtls-rprx-vision",
+            vlessEncrypt = "none", vmessSecurity = "auto", vmessAlterId = "2",
+            freedomDomainStrategy = "ipifnonmatch", inboundTag = "tag",
+            wgPreSharedKey = "psk", wgKeepAlive = "25", wgMtu = "1420",
+            wgLocalAddr = "10.0.0.2/32", remoteDns = "1.1.1.1",
+            network = "ws", path = "/p", host = "h.example.com", service = "svc",
+            security = "tls", sni = "sni.example.com", alpn = "h2,http/1.1",
+            fingerprint = "firefox", allowInsecure = true, publicKey = "pub",
+            shortId = "sid", spiderX = "/spx",
+        )
+
+        assertEquals(server, server.toEntity().toModel())
+        assertEquals("", ServerConfig(id = "x", subscriptionId = "").toEntity().toModel().subscriptionId)
     }
 
     // ---- updateGlobal：单行局部更新 + Result 语义 ----
@@ -253,6 +295,54 @@ class ConfigRepositoryTest {
         assertEquals(listOf("d2"), store.dnsProviders.value.map { it.id })
     }
 
+    @Test
+    fun atomicUpdateGlobalWithDns_updatesBothInOneEmission() = runBlocking {
+        store.dnsProviders.value = listOf(DnsProviderConfig(id = "old", name = "旧"))
+        val emissions = mutableListOf<AppConfig>()
+        val job = launch(Dispatchers.Unconfined) {
+            repo.observeConfig().take(2).collect { emissions += it }
+        }
+
+        val result = repo.atomicUpdateGlobalWithDns { cfg ->
+            cfg.copy(dnsCustom = "1.1.1.1", dnsProviders = listOf(DnsProviderConfig(id = "new", name = "新")))
+        }
+        job.join()
+
+        assertTrue(result.isSuccess)
+        assertEquals(2, emissions.size)
+        assertEquals("1.1.1.1", store.state.value.global.dnsCustom)
+        assertEquals(listOf("new"), store.dnsProviders.value.map { it.id })
+        assertEquals(listOf("new"), emissions[1].global.dnsProviders.map { it.id })
+    }
+
+    @Test
+    fun replaceSubscriptionData_preservesResultsOfRetainedNodes() = runBlocking {
+        store.subscriptions.value = listOf(SubscriptionConfig(id = "sub1", name = "旧"))
+        store.servers.value = listOf(
+            ServerConfig(id = "keep", subscriptionId = "sub1"),
+            ServerConfig(id = "drop", subscriptionId = "sub1"),
+            ServerConfig(id = "free"),
+        )
+        store.results.value = mapOf(
+            "keep" to ServerResult(latencyMs = 7),
+            "drop" to ServerResult(latencyMs = 9),
+        )
+
+        val result = repo.replaceSubscriptionData(
+            subId = "sub1",
+            staleIds = setOf("drop", "free"), // free 是未分组节点，必须保留
+            incoming = listOf(ServerConfig(id = "new", subscriptionId = "sub1")),
+            updatedSub = SubscriptionConfig(id = "wrong-id", name = "新"),
+            activeId = "new",
+        )
+
+        assertTrue(result.isSuccess)
+        assertEquals(setOf("keep", "new", "free"), store.servers.value.map { it.id }.toSet())
+        assertEquals(setOf("keep"), store.results.value.keys)
+        assertEquals("新", store.subscriptions.value.single { it.id == "sub1" }.name)
+        assertEquals("new", store.state.value.activeId)
+    }
+
     // ---- 写线程契约 ----
 
     @Test
@@ -275,6 +365,8 @@ private class FakeConfigStore : ConfigStore {
     val visibleGroups = MutableStateFlow<Set<String>>(emptySet())
     val policies = MutableStateFlow<List<PolicyConfig>>(emptyList())
     val dnsProviders = MutableStateFlow<List<DnsProviderConfig>>(emptyList())
+    // 模拟 Room invalidation：一次（事务）写只递增一次，多表变化合并为一次发射。
+    private val changeVersion = MutableStateFlow(0)
 
     var stateWrites = 0
     var serverWrites = 0
@@ -285,21 +377,17 @@ private class FakeConfigStore : ConfigStore {
     var dnsWrites = 0
     var failStateWrite = false
 
-    override suspend fun snapshot(): AppConfig = AppConfig(
-        global = state.value.global.copy(
-            policies = policies.value,
-            dnsProviders = dnsProviders.value,
-        ),
+    override suspend fun snapshot(): AppConfig = assembleAppConfig(
+        state = state.value,
         servers = servers.value,
         subscriptions = subscriptions.value,
-        activeId = state.value.activeId,
         results = results.value,
-        visibleGroups = visibleGroups.value + com.lightpeak.app.data.UNGROUPED_GROUP,
-        routeMode = state.value.routeMode,
-        domainResolution = state.value.domainResolution,
-        appWhitelist = state.value.appWhitelist,
-        appBlacklist = state.value.appBlacklist,
+        groups = visibleGroups.value,
+        policies = policies.value,
+        dnsProviders = dnsProviders.value,
     )
+
+    override fun observeChanges(): Flow<Unit> = changeVersion.map { }
 
     override fun observeState(): Flow<GlobalState> = state
     override fun observeServers(): Flow<List<ServerConfig>> = servers
@@ -309,13 +397,28 @@ private class FakeConfigStore : ConfigStore {
     override fun observePolicies(): Flow<List<PolicyConfig>> = policies
     override fun observeDnsProviders(): Flow<List<DnsProviderConfig>> = dnsProviders
 
+    private fun signalChange() {
+        changeVersion.value++
+    }
+
     private fun writeState(block: (GlobalState) -> GlobalState) {
         stateWrites++
         if (failStateWrite) throw IllegalStateException("state write failed")
         state.value = block(state.value)
+        signalChange()
     }
 
     override suspend fun updateState(block: (GlobalState) -> GlobalState) = writeState(block)
+
+    override suspend fun updateStateAndDnsProviders(block: (GlobalConfig) -> GlobalConfig) {
+        stateWrites++
+        if (failStateWrite) throw IllegalStateException("state write failed")
+        val current = state.value.global.copy(dnsProviders = dnsProviders.value)
+        val next = block(current)
+        state.value = state.value.copy(global = next)
+        dnsProviders.value = next.dnsProviders
+        signalChange()
+    }
 
     override suspend fun setActive(id: String) = writeState { it.copy(activeId = id) }
 
@@ -336,17 +439,20 @@ private class FakeConfigStore : ConfigStore {
     override suspend fun upsertServer(server: ServerConfig) {
         serverWrites++
         servers.value = servers.value.filterNot { it.id == server.id } + server
+        signalChange()
     }
 
     override suspend fun deleteServers(ids: Set<String>) {
         serverWrites++
         servers.value = servers.value.filterNot { it.id in ids }
         results.value = results.value.filterKeys { it !in ids }
+        signalChange()
     }
 
     override suspend fun upsertSubscription(sub: SubscriptionConfig) {
         subscriptionWrites++
         subscriptions.value = subscriptions.value.filterNot { it.id == sub.id } + sub
+        signalChange()
     }
 
     override suspend fun deleteSubscriptions(ids: Set<String>) {
@@ -355,31 +461,57 @@ private class FakeConfigStore : ConfigStore {
         subscriptions.value = subscriptions.value.filterNot { it.id in ids }
         servers.value = servers.value.filterNot { it.subscriptionId in ids }
         results.value = results.value.filterKeys { it !in removedServerIds }
+        signalChange()
+    }
+
+    override suspend fun replaceSubscriptionData(
+        subId: String,
+        staleIds: Set<String>,
+        incoming: List<ServerConfig>,
+        updatedSub: SubscriptionConfig,
+        activeId: String,
+    ) {
+        subscriptionWrites++
+        val owned = servers.value.filter { it.subscriptionId == subId }.map { it.id }.toSet()
+        val toDelete = staleIds intersect owned
+        servers.value = servers.value.filterNot { it.id in toDelete }
+        results.value = results.value.filterKeys { it !in toDelete }
+        incoming.forEach { server ->
+            servers.value = servers.value.filterNot { it.id == server.id } + server
+        }
+        subscriptions.value = subscriptions.value.filterNot { it.id == subId } + updatedSub.copy(id = subId)
+        state.value = state.value.copy(activeId = activeId)
+        signalChange()
     }
 
     override suspend fun setVisibleGroups(ids: Set<String>) {
         groupWrites++
         visibleGroups.value = ids
+        signalChange()
     }
 
     override suspend fun replacePolicies(list: List<PolicyConfig>) {
         policyWrites++
         policies.value = list
+        signalChange()
     }
 
     override suspend fun updateResults(map: Map<String, ServerResult>) {
         resultWrites++
         results.value = results.value + map
+        signalChange()
     }
 
     override suspend fun upsertDnsProvider(p: DnsProviderConfig) {
         dnsWrites++
         dnsProviders.value = dnsProviders.value.filterNot { it.id == p.id } + p
+        signalChange()
     }
 
     override suspend fun deleteDnsProvider(id: String) {
         dnsWrites++
         dnsProviders.value = dnsProviders.value.filterNot { it.id == id }
+        signalChange()
     }
 }
 

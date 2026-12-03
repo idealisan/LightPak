@@ -1,11 +1,10 @@
 package com.lightpeak.app
 
+import com.lightpeak.app.data.ExportFormatter
 import com.lightpeak.app.data.PolicyConfig
 import com.lightpeak.app.data.ServerConfig
 import com.lightpeak.app.data.ShareFormatter
 import com.lightpeak.app.data.SubscriptionConfig
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -16,7 +15,8 @@ import org.junit.Test
  * shareServer / shareServers / 订阅地址 / 规则 JSON / 日志文本，要求逐字不变。
  *
  * 黄金值来源：直接用 gobridge/sharelink.go 的 shareLink() 对与 Kotlin 默认值一致的
- * ServerConfig 样例跑出来的真实输出（生成脚本留在 TMP/sharelink_gen/，不进版本库）。
+ * ServerConfig 样例跑出来的真实输出（生成脚本留在 TMP/sharelink_gen/，不进版本库），
+ * 含 userinfo 特殊字符样例（`$ & + , ; =` 原样，`@ / ? :` 与空格按 Go 规则转义）。
  *
  * [shareServerUnderTest] 已直接调用生产实现 [ShareFormatter.shareServer]，
  * 所有黄金断言保护的都是用户真正拿到的分享链接文本。
@@ -39,6 +39,10 @@ class ExportContractTest {
         // IPv6 样例刻意锁定现状行为：linkHost 先加一层 []，net.JoinHostPort 又加一层，
         // 输出 [[2001:db8::1]]。这是用户当前看到的文本，重构不得「顺手修掉」。
         const val IPV6_VLESS = "vless://uuid-ipv6@[[2001:db8::1]]:443?encryption=none&fp=chrome&security=none&spx=%2F&type=tcp#IPv6%20%E8%8A%82%E7%82%B9"
+        // userinfo 转义：Go 保留 `$ & + , ; =` 字面量，只把 `@ / ? :` 和空格转成 %XX / %20。
+        const val VLESS_SPECIAL = "vless://a\$b&c+d,e;f=g%40h%2Fi%3Fj%3Ak%20l@example.com:443?encryption=none&fp=chrome&security=none&spx=%2F&type=tcp#Special"
+        const val TROJAN_SPECIAL = "trojan://pw\$&+,;=@trojan.example.com:443?encryption=none&fp=chrome&security=tls&spx=%2F&type=tcp#Trojan"
+        const val SOCKS_SPECIAL = "socks://u\$&+,;=:p%40%2F%3A%3F%20x@127.0.0.1:1080?encryption=none&fp=chrome&security=none&spx=%2F&type=tcp#Socks"
     }
 
     // ------------------------------------------------------------------
@@ -102,6 +106,21 @@ class ExportContractTest {
         id = "id11", name = "Bad", address = "example.com", secret = "",
     )
 
+    private fun vlessSpecial() = ServerConfig(
+        id = "id12", name = "Special", address = "example.com",
+        secret = "a\$b&c+d,e;f=g@h/i?j:k l",
+    )
+
+    private fun trojanSpecial() = ServerConfig(
+        id = "id13", name = "Trojan", protocol = "trojan",
+        address = "trojan.example.com", secret = "pw\$&+,;=", security = "tls",
+    )
+
+    private fun socksSpecial() = ServerConfig(
+        id = "id14", name = "Socks", protocol = "socks",
+        address = "127.0.0.1", port = "1080", user = "u\$&+,;=", pass = "p@/:? x",
+    )
+
     // ------------------------------------------------------------------
     // 被测入口：直接调用生产实现
     // ------------------------------------------------------------------
@@ -111,7 +130,8 @@ class ExportContractTest {
     private fun shareServersUnderTest(servers: List<ServerConfig>): String =
         ShareFormatter.shareServers(servers)
 
-    private fun exportSubscriptionUrl(sub: SubscriptionConfig): String = sub.url
+    private fun exportSubscriptionUrl(sub: SubscriptionConfig): String =
+        ExportFormatter.subscriptionUrl(sub)
 
     // ------------------------------------------------------------------
     // 1. shareServer：单节点分享链接（节点编辑页 / 列表左滑）
@@ -146,6 +166,15 @@ class ExportContractTest {
     @Test fun shareServer_ipv6_double_bracket_behavior_is_frozen() =
         assertEquals(IPV6_VLESS, shareServerUnderTest(ipv6Vless()))
 
+    @Test fun shareServer_vless_userinfo_escaping_matches_go() =
+        assertEquals(VLESS_SPECIAL, shareServerUnderTest(vlessSpecial()))
+
+    @Test fun shareServer_trojan_userinfo_escaping_matches_go() =
+        assertEquals(TROJAN_SPECIAL, shareServerUnderTest(trojanSpecial()))
+
+    @Test fun shareServer_socks_userinfo_escaping_matches_go() =
+        assertEquals(SOCKS_SPECIAL, shareServerUnderTest(socksSpecial()))
+
     @Test fun shareServer_invalid_node_yields_empty_string() =
         assertEquals("", shareServerUnderTest(invalidVless()))
 
@@ -167,7 +196,7 @@ class ExportContractTest {
         assertEquals("", shareServersUnderTest(emptyList()))
 
     // ------------------------------------------------------------------
-    // 3. 订阅地址：直接取 SubscriptionConfig.url，不做脱敏/归一化
+    // 3. 订阅地址：ExportFormatter.subscriptionUrl，不做脱敏/归一化
     // ------------------------------------------------------------------
     @Test fun subscriptionUrl_export_is_raw_url() {
         val raw = "https://sub.example.com/api/v1?token=abc123#frag"
@@ -185,25 +214,25 @@ class ExportContractTest {
         assertEquals("", exportSubscriptionUrl(SubscriptionConfig()))
 
     // ------------------------------------------------------------------
-    // 4. 规则 JSON：Json.encodeToString(draft)（策略编辑页「复制规则 JSON」）
+    // 4. 规则 JSON：ExportFormatter.policyJson（策略编辑页「复制规则 JSON」）
     // ------------------------------------------------------------------
     @Test fun policyJson_default_draft_encodes_defaults_off() {
         // 默认 Json 的 encodeDefaults=false，全默认字段的草稿得到 {}。
-        assertEquals("{}", Json.encodeToString(PolicyConfig()))
+        assertEquals("{}", ExportFormatter.policyJson(PolicyConfig()))
     }
 
     @Test fun policyJson_custom_draft_field_order_and_utf8() {
         val draft = PolicyConfig(type = "domain", value = "广告.example.com", action = "block")
-        assertEquals("{\"value\":\"广告.example.com\",\"action\":\"block\"}", Json.encodeToString(draft))
+        assertEquals("{\"value\":\"广告.example.com\",\"action\":\"block\"}", ExportFormatter.policyJson(draft))
     }
 
     @Test fun policyJson_full_ip_rule() {
         val draft = PolicyConfig(type = "ip", value = "1.2.3.4", action = "direct")
-        assertEquals("{\"type\":\"ip\",\"value\":\"1.2.3.4\"}", Json.encodeToString(draft))
+        assertEquals("{\"type\":\"ip\",\"value\":\"1.2.3.4\"}", ExportFormatter.policyJson(draft))
     }
 
     // ------------------------------------------------------------------
-    // 5. 日志文本：logs.joinToString("\n")（日志页「复制全部日志」）
+    // 5. 日志文本：ExportFormatter.logText（日志页「复制全部日志」）
     // ------------------------------------------------------------------
     @Test fun logText_joins_every_line_with_newline() {
         val logs = listOf(
@@ -213,13 +242,13 @@ class ExportContractTest {
         )
         assertEquals(
             "12:00:01  服务已启动\n12:00:02  节点测速：12 ms\n12:00:03  订阅「测试」更新 3 个节点",
-            logs.joinToString("\n"),
+            ExportFormatter.logText(logs),
         )
     }
 
     @Test fun logText_empty_returns_empty() =
-        assertEquals("", emptyList<String>().joinToString("\n"))
+        assertEquals("", ExportFormatter.logText(emptyList()))
 
     @Test fun logText_single_line_has_no_trailing_newline() =
-        assertEquals("12:34:56  导入失败：无法识别的内容", listOf("12:34:56  导入失败：无法识别的内容").joinToString("\n"))
+        assertEquals("12:34:56  导入失败：无法识别的内容", ExportFormatter.logText(listOf("12:34:56  导入失败：无法识别的内容")))
 }

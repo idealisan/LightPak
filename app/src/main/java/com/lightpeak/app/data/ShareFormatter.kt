@@ -1,6 +1,8 @@
 package com.lightpeak.app.data
 
 import java.util.TreeMap
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 /**
  * 分享链接生成（纯 JVM，无 Android / 无 JNI 依赖）。
@@ -58,15 +60,15 @@ object ShareFormatter {
         val raw: String = when (s.protocol) {
             "vless" -> {
                 if (s.secret.isEmpty()) return null
-                "vless://${userEscape(s.secret)}@${linkHost(s)}"
+                "vless://${userinfoEscape(s.secret)}@${linkHost(s)}"
             }
             "trojan" -> {
                 if (s.secret.isEmpty()) return null
-                "trojan://${userEscape(s.secret)}@${linkHost(s)}"
+                "trojan://${userinfoEscape(s.secret)}@${linkHost(s)}"
             }
             "hysteria" -> {
                 if (s.secret.isEmpty()) return null
-                "hysteria2://${userEscape(s.secret)}@${linkHost(s)}"
+                "hysteria2://${userinfoEscape(s.secret)}@${linkHost(s)}"
             }
             "socks" -> "socks://${userInfo(s.user, s.pass)}@${linkHost(s)}"
             "http" -> "http://${userInfo(s.user, s.pass)}@${linkHost(s)}"
@@ -86,7 +88,7 @@ object ShareFormatter {
     }
 
     private fun userInfo(user: String, pass: String): String =
-        if (pass.isNotEmpty()) "${userEscape(user)}:${userEscape(pass)}" else userEscape(user)
+        if (pass.isNotEmpty()) "${userinfoEscape(user)}:${userinfoEscape(pass)}" else userinfoEscape(user)
 
     private fun linkHost(s: ServerConfig): String {
         var host = s.address
@@ -176,7 +178,22 @@ object ShareFormatter {
 
     private val hex = "0123456789ABCDEF".toCharArray()
 
-    private fun userEscape(value: String): String = queryEscape(value).replace("+", "%20")
+    // Go url.User / url.UserPassword 使用 encodeUserPassword 模式（net/url）：
+    // `$ & + , ; =` 与 unreserved 字符原样保留；`@ / ? :` 及其余字符按 UTF-8 字节 %XX，
+    // 空格直接 %20。不能复用 queryEscape 再 replace("+", "%20")：那会把字面量 '+' 一起改掉。
+    private fun userinfoEscape(value: String): String = buildString {
+        for (b in value.toByteArray(Charsets.UTF_8)) {
+            val c = b.toInt() and 0xFF
+            when {
+                c in 0x41..0x5A || c in 0x61..0x7A || c in 0x30..0x39 ||
+                    c == 0x2D || c == 0x5F || c == 0x2E || c == 0x7E ||
+                    c == 0x24 || c == 0x26 || c == 0x2B || c == 0x2C ||
+                    c == 0x3B || c == 0x3D -> append(c.toChar())
+                c == 0x20 -> append("%20")
+                else -> { append('%'); append(hex[c shr 4]); append(hex[c and 0x0F]) }
+            }
+        }
+    }
 
     // Go json.Marshal 的字符串转义（含默认 HTML escaping）。
     private fun jsonString(value: String): String = buildString {
@@ -241,4 +258,21 @@ object ShareFormatter {
             return sb.toString()
         }
     }
+}
+
+/**
+ * 其余「复制到剪贴板」文本的纯 JVM 实现：订阅地址、规则 JSON、日志文本。
+ *
+ * 与 [ShareFormatter] 同文件，让所有用户可感知的导出文本集中在纯 JVM 层，
+ * 由 ExportContractTest 直接保护；UI 侧只负责把这里的结果写入剪贴板。
+ */
+object ExportFormatter {
+    /** 订阅地址按原文导出：列表 caption 会脱敏，复制出来必须保留凭据与 query。 */
+    fun subscriptionUrl(sub: SubscriptionConfig): String = sub.url
+
+    /** 策略草稿 JSON：默认 Json（encodeDefaults=false），仅序列化非默认字段。 */
+    fun policyJson(draft: PolicyConfig): String = Json.encodeToString(draft)
+
+    /** 日志文本：每条一行，首尾无多余换行。 */
+    fun logText(logs: List<String>): String = logs.joinToString("\n")
 }

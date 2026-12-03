@@ -8,7 +8,7 @@
 Kotlin 进程
 ├─ UI：CupertinoTheme / CupertinoScaffold / CupertinoNavigationBar / section DSL
 ├─ ViewModel + StateFlow
-├─ ConfigRepository：filesDir/lightpeak.json（字段兼容 sunray.json）
+├─ ConfigRepository：Room/SQLite（app-private databases/lightpeak.db，字段兼容 sunray.json）
 └─ LightPeakVpnService（Android VpnService）
        │  VpnService.Builder.establish() → TUN fd
        │  addDisallowedApplication(packageName) 让本进程绕过隧道
@@ -24,7 +24,7 @@ xray-core（预构建 AAR，含 sun-ray 的补丁：geo 资产内存注入 + all
 
 ## 功能
 
-- 五个 tab（全局 / 服务器 / 订阅 / 策略 / 日志），信息架构对齐 sun-ray GUI
+- 四个 tab（全局 / 服务器 / 订阅 / 策略），日志入口在「全局」页二级菜单，信息架构对齐 sun-ray GUI
 - iOS 风格：底部 Tab Bar、iOS Switch、分组列表、Large Title、深色模式、Dynamic Type
 - `VpnService` 接管全局流量；本应用通过 `addDisallowedApplication` 绕过隧道，避免回环
 - 13 种出站协议（vless / vmess / trojan / shadowsocks / socks / http / wireguard / hysteria / masque / freedom / blackhole / dns / loopback），传输层 tcp / ws / grpc / httpupgrade，TLS / REALITY
@@ -66,7 +66,7 @@ export LP_KEY_PASSWORD=...
 ./scripts/regenerate-aar.sh
 ```
 
-脚本固定了 gomobile 版本、Go 工具链、NDK 与 arm64 单架构。xray-core 来自 sun-ray 的子模块（提交 `ab88e0118fa50497270d08f8e70f8af3d1abc21b`），并应用了 sun-ray 的补丁。
+脚本固定了 gomobile 版本、Go 工具链与 NDK，一次生成 arm64-v8a 与 x86_64 两个 AAR；SDK/NDK/JDK 路径从环境变量读取。xray-core 来自 sun-ray 的子模块（提交 `ab88e0118fa50497270d08f8e70f8af3d1abc21b`），并应用了 sun-ray 的补丁。
 
 ## CI 与发布
 
@@ -75,29 +75,31 @@ export LP_KEY_PASSWORD=...
 - push / PR / 手动触发：跑单测 + 构建 arm64-v8a 与 x86_64 两个 debug APK，分别上传 artifact
 - 配了签名 secrets 的 push（含 master）/ 手动触发：也会构建**两个 ABI 的签名 release APK**，用 `apksigner verify` 校验签名后上传 release artifact；不会创建 Release
 - 推送 `v*` tag：先断言 tag 与 `versionName` 一致，只构建并上传**两个 ABI 的签名 release APK**；由独立的 release job 创建 GitHub Release 同时挂载两个 APK
-- 发布产物命名：`LightPeak-<version>-arm64-v8a.apk` 与 `LightPeak-<version>-x86_64.apk`（例如 `LightPeak-0.2.2-arm64-v8a.apk`、`LightPeak-0.2.2-x86_64.apk`）
+- 发布产物命名：`LightPeak-<version>-arm64-v8a.apk` 与 `LightPeak-<version>-x86_64.apk`（例如 `LightPeak-0.3.1-arm64-v8a.apk`、`LightPeak-0.3.1-x86_64.apk`）
+
+打 `v*` tag 前必须同时递增 `versionCode` 与 `versionName`：CI 既断言 tag 与 `versionName` 一致，也断言 `versionCode` 大于上一个 tag 的值。
 
 发布流程：
 
 ```bash
-git tag v0.2.2
-git push origin v0.2.2
+git tag v0.3.1
+git push origin v0.3.1
 ```
 
 ## 测试
 
 ```bash
 ./gradlew test
-cd gobridge && go test ./...   # 当前 JVM 单测为空，Go 侧有配置生成/安全回归测试
+cd gobridge && go test ./...   # JVM 侧 58 条单测由上一行执行；Go 侧有配置生成/安全回归测试
 ```
 
-debug 构建带一个仅用于 adb 的广播入口，便于无 UI 交互时做端到端验证：
+debug 构建带一个仅用于 adb 的广播入口，便于无 UI 交互时做端到端验证（receiver 有 signature 级权限，故先 `run-as` 到本应用再发广播；release 构建不含该入口）：
 
 ```bash
 adb connect 127.0.0.1:58526
 adb install -r app/build/outputs/apk/debug/app-debug.apk
-adb shell am broadcast -a com.lightpeak.app.action.TEST_CONFIG -n com.lightpeak.app/.vpn.DebugStartReceiver
-adb shell am broadcast -a com.lightpeak.app.DEBUG_START -n com.lightpeak.app/.vpn.DebugStartReceiver
+adb shell run-as com.lightpeak.app am broadcast -a com.lightpeak.app.action.TEST_CONFIG -n com.lightpeak.app/.vpn.DebugStartReceiver
+adb shell run-as com.lightpeak.app am broadcast -a com.lightpeak.app.DEBUG_START -n com.lightpeak.app/.vpn.DebugStartReceiver
 adb shell ip addr show | grep 10.111
 ```
 
@@ -108,7 +110,7 @@ adb shell ip addr show | grep 10.111
 ## 说明
 
 - VPN 服务必须以前台服务运行，系统状态栏会有一条常驻通知；应用**仅在开启“状态栏速度通知”时按需申请通知权限**；未开启时不请求。连接建立后通知才显示实时网速。
-- 配置保存在 app-private `filesDir`，不读写用户真实配置；加载失败时由 `ConfigRepository` 的 `persistBlocked` 拒绝后续写盘，原文件保持不变。
+- 配置保存在 app-private `databases/lightpeak.db`（Room/SQLite），不读写用户真实配置；所有写方法返回 `Result`，失败由 UI 提示，不做 `.bak` 备份。内测阶段 DB 损坏/版本冲突时重建，不做迁移。
 - 分享链接与订阅内容含明文凭据，请按密码对待。
 - Release keystore 目前是自签名证书，仅用于分发验证；正式分发请替换为你自己的 keystore。
 

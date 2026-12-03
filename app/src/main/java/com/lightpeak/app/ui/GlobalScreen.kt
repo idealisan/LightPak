@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.unit.Dp
@@ -16,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.KeyboardType
@@ -50,6 +52,7 @@ fun GlobalScreen(
     val configError = vm.configError.value
     val proxyConnected by com.lightpeak.app.vpn.VpnState.proxyConnected.collectAsState()
     var portDraft by remember(global.listenPort) { mutableStateOf(global.listenPort) }
+    var portError by remember { mutableStateOf<String?>(null) }
     var showPortDialog by remember { mutableStateOf(false) }
     var showLanAlert by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -145,6 +148,7 @@ fun GlobalScreen(
             link(
                 onClick = {
                     portDraft = global.listenPort
+                    portError = null
                     showPortDialog = true
                 },
                 title = { CupertinoText("代理端口") },
@@ -182,19 +186,29 @@ fun GlobalScreen(
             onDismissRequest = { showPortDialog = false },
             title = { CupertinoText("代理端口") },
             message = {
-                CupertinoBorderedTextField(
-                    value = portDraft,
-                    onValueChange = { portDraft = it },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    textStyle = CupertinoTheme.typography.body.copy(textAlign = TextAlign.End),
-                )
+                Column {
+                    CupertinoBorderedTextField(
+                        value = portDraft,
+                        onValueChange = { portDraft = it },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        textStyle = CupertinoTheme.typography.body.copy(textAlign = TextAlign.End),
+                    )
+                    if (portError != null) {
+                        CupertinoText(portError ?: "", color = Color(0xFFFF3B30))
+                    }
+                }
             },
             buttons = {
                 cancel(onClick = { showPortDialog = false }) { CupertinoText("取消") }
                 default(onClick = {
-                    vm.setListenPort(portDraft)
-                    showPortDialog = false
+                    val value = portDraft.trim().toIntOrNull()
+                    if (value == null || value !in 1..65535) {
+                        portError = "端口必须是 1–65535 的数字"
+                    } else {
+                        vm.setListenPort(portDraft)
+                        showPortDialog = false
+                    }
                 }) { CupertinoText("确定") }
             },
         )

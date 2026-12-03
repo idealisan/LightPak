@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import com.lightpeak.app.data.ExportFormatter
 import com.lightpeak.app.vm.MainViewModel
 import io.github.robinpcrd.cupertino.CupertinoText
 import io.github.robinpcrd.cupertino.ExperimentalCupertinoApi
@@ -119,7 +120,9 @@ fun SubscriptionScreen(
                             itemKey = sub.id,
                             scrollableState = listState,
                             onEdit = { onNavigate(NavRoute("subscription-edit", id = sub.id)) },
-                            onShare = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(sub.url)) },
+                            onShare = {
+                                clipboard.setText(androidx.compose.ui.text.AnnotatedString(ExportFormatter.subscriptionUrl(sub)))
+                            },
                             onDelete = { vm.requestRemoveSubscription(sub.id) },
                         )
                     }

@@ -18,6 +18,14 @@ import com.lightpeak.app.MainActivity
 import com.lightpeak.app.R
 import com.lightpeak.app.data.AppConfig
 import com.lightpeak.app.data.ConfigRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -27,12 +35,17 @@ class LightPeakVpnService : VpnService() {
         const val ACTION_START = "com.lightpeak.app.action.START"
         const val ACTION_RESTART = "com.lightpeak.app.action.RESTART"
         const val ACTION_STOP = "com.lightpeak.app.action.STOP"
+        /** ViewModel 在写成功后携带的 DB 最新快照，服务无需在主线程读库。 */
+        const val EXTRA_CONFIG_JSON = "com.lightpeak.app.extra.CONFIG_JSON"
         private const val CHANNEL_ID = "lightpak-vpn"
         private const val FOREGROUND_ID = 1
-        private val configJson = Json { encodeDefaults = true }
+        private val configJson = Json { encodeDefaults = true; ignoreUnknownKeys = true }
     }
 
     private val speedHandler = Handler(Looper.getMainLooper())
+    private val repository by lazy { ConfigRepository(this) }
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var reconcileJob: Job? = null
     private var speedEnabled = false
     private var useTrafficStats = false
     private var upWindow = SpeedWindow()
@@ -71,17 +84,28 @@ class LightPeakVpnService : VpnService() {
         when (intent?.action) {
             ACTION_START, ACTION_RESTART -> {
                 stopping = false
+                // 前台通知必须在主线程同步调用，避免 5s 超时被杀。
                 startForeground(FOREGROUND_ID, buildNotification())
-                try {
-                    reconcile()
-                } catch (e: Exception) {
-                    val message = "启动失败：${e.message}"
-                    VpnState.lastError.value = message
-                    XrayController.emit(message)
-                    stopAll()
+                reconcileJob?.cancel()
+                reconcileJob = serviceScope.launch {
+                    // 优先用 VM 在写成功后传入的快照；否则在 IO 读库，绝不阻塞主线程。
+                    val config = intent.getStringExtra(EXTRA_CONFIG_JSON)?.let { json ->
+                        runCatching { configJson.decodeFromString<AppConfig>(json) }.getOrNull()
+                    } ?: withContext(Dispatchers.IO) { repository.currentConfig() }
+                    try {
+                        reconcile(config)
+                    } catch (e: Exception) {
+                        val message = "启动失败：${e.message}"
+                        VpnState.lastError.value = message
+                        XrayController.emit(message)
+                        stopAll()
+                    }
                 }
             }
-            ACTION_STOP -> stopAll()
+            ACTION_STOP -> {
+                reconcileJob?.cancel()
+                stopAll()
+            }
         }
         return START_NOT_STICKY
     }
@@ -91,11 +115,19 @@ class LightPeakVpnService : VpnService() {
      * current flags: neither -> stop, either -> (re)start with only the
      * requested inbounds.
      */
-    private fun reconcile() {
-        val config = ConfigRepository(this).currentConfig()
-        val wantVpn = config.global.tunEnabled
+    private fun reconcile(config: AppConfig) {
+        var wantVpn = config.global.tunEnabled
         val wantProxy = config.global.proxyEnabled
         val wantSpeed = config.global.speedNotification
+        if (wantVpn && config.routeMode == "app-whitelist" &&
+            (config.appWhitelist - packageName).isEmpty()
+        ) {
+            // 空白名单若照常 establish，会使除本应用外所有流量都进隧道（退化全量代理）。
+            val message = "应用白名单为空，VPN 未建立"
+            VpnState.lastError.value = message
+            XrayController.emit(message)
+            wantVpn = false
+        }
         if (!wantVpn && !wantProxy && !wantSpeed) {
             stopAll()
             return
@@ -136,7 +168,7 @@ class LightPeakVpnService : VpnService() {
             XrayController.start(appConfigJson, 0)
         }
 
-        VpnState.lastError.value = null
+        if (wantVpn || wantProxy) VpnState.lastError.value = null
         VpnState.connected.value = wantVpn
         VpnState.proxyConnected.value = wantProxy
         VpnState.uplink.value = 0
@@ -154,7 +186,7 @@ class LightPeakVpnService : VpnService() {
      * 按 routeMode 设置 TUN 的应用过滤。Android 的 Builder 只允许 allowed / disallowed
      * 二选一，混用会抛 UnsupportedOperationException，因此：
      * - app-whitelist：只对名单调 addAllowedApplication，并剔除本应用自身（不在 allowed
-     *   集合中的应用天然绕过 TUN，同样避免回环）；名单为空时退化为只 disallow 自身；
+     *   集合中的应用天然绕过 TUN，同样避免回环）；名单为空时由 reconcile 跳过 establish；
      * - app-blacklist：名单与本应用一起 disallow，按 Set 去重；
      * - dest-*：不做应用过滤，只让本应用绕过 TUN。
      */
@@ -167,7 +199,7 @@ class LightPeakVpnService : VpnService() {
                     if (builder.tryAddAllowed(pkg)) added++
                 }
                 if (added == 0) {
-                    // 不能用空的 allowed 集合：那会把本应用也纳入隧道导致回环。
+                    // 兜底：不能用空的 allowed 集合（会把本应用也纳入隧道导致回环）。
                     builder.tryAddDisallowed(packageName)
                 }
             }
@@ -278,6 +310,8 @@ class LightPeakVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        reconcileJob?.cancel()
+        serviceScope.cancel()
         stopAll()
         super.onDestroy()
     }

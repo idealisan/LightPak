@@ -10,14 +10,6 @@
     <!-- Needed to enumerate every installed app (including system / no-GUI apps) for APP-based routing. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
 
-    <!-- Needed to enumerate installed apps for the APP whitelist/blacklist. -->
-    <queries>
-        <intent>
-            <action android:name="android.intent.action.MAIN" />
-            <category android:name="android.intent.category.LAUNCHER" />
-        </intent>
-    </queries>
-
     <application
         android:name=".LightPeakApp"
         android:allowBackup="false"
@@ -41,7 +33,7 @@
 
         <service
             android:name=".vpn.LightPeakVpnService"
-            android:exported="false"
+            android:exported="true"
             android:foregroundServiceType="specialUse"
             android:permission="android.permission.BIND_VPN_SERVICE">
             <intent-filter>
