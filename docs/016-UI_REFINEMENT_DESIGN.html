@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UI 改进方案设计说明（2026-12-03）</title>
+<style>
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+    line-height: 1.75;
+    max-width: 1000px;
+    margin: 40px auto;
+    padding: 0 24px;
+    color: #1c1c1e;
+    background: #fff;
+  }
+  h1 { font-size: 28px; margin-bottom: 8px; }
+  h2 { font-size: 21px; margin-top: 44px; border-bottom: 1px solid #d1d1d6; padding-bottom: 8px; }
+  h3 { font-size: 17px; margin-top: 26px; }
+  code { background: #f2f2f7; padding: 1px 5px; border-radius: 4px; font-size: 0.92em; }
+  pre {
+    background: #f2f2f7;
+    border: 1px solid #d1d1d6;
+    border-radius: 10px;
+    padding: 16px;
+    overflow-x: auto;
+    font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+    font-size: 13px;
+    line-height: 1.3;
+  }
+  table { border-collapse: collapse; width: 100%; margin-top: 12px; }
+  th, td { border: 1px solid #d1d1d6; padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: #f2f2f7; }
+  .meta { color: #6e6e73; font-size: 14px; }
+  .note { background: #fff8e1; border-left: 4px solid #ffb340; padding: 10px 14px; margin: 14px 0; }
+  ul { padding-left: 22px; }
+</style>
+</head>
+<body>
+
+<h1>UI 改进方案设计说明</h1>
+<p class="meta">日期：2026-12-03　｜　范围：本轮记录的全部改进需求　｜　状态：方案阶段，尚未实现</p>
+
+<p>本文档汇总本轮提出并已记录到 <code>docs/013-REQUIREMENTS.md</code> 与 <code>docs/014-UI_INTERACTION_SPEC.md</code> 的改进项，给出目标布局与实现要点。所有框线图均为 ASCII 字符绘制，框内只使用英文，避免汉字宽度破坏对齐。<code>[v]</code> 表示选中打勾，<code>[ ]</code> 表示未选中，<code>&gt;</code> 表示可进入下级页面，<code>|||</code> 表示拖动手柄。</p>
+
+<h2>需求总览</h2>
+<table>
+  <tr><th>#</th><th>需求</th><th>页面</th><th>难度</th></tr>
+  <tr><td>1</td><td>路由策略入口显示已选 APP 数量</td><td>全局设置页</td><td>低</td></tr>
+  <tr><td>2</td><td>APP 名单图标 + 浅灰包名 + 系统应用单独分组</td><td>路由策略页</td><td>中</td></tr>
+  <tr><td>3</td><td>自定义 DNS 服务商入口（普通 DNS / DoH）</td><td>DNS 预设页</td><td>中</td></tr>
+  <tr><td>4</td><td>未分组置顶 + 拖动改变分组顺序</td><td>订阅分组筛选页</td><td><strong>高</strong></td></tr>
+  <tr><td>5</td><td>按钮合并为一组，删除订阅单独一组</td><td>订阅编辑页</td><td>低</td></tr>
+  <tr><td>6</td><td>说明文本取代「规则信息」标题</td><td>策略编辑页</td><td>低</td></tr>
+  <tr><td>7</td><td>类型页下方增加写法与规则说明</td><td>类型选择页</td><td>低</td></tr>
+  <tr><td>8</td><td>右侧勾选样式全局统一</td><td>所有选择 / 多选页</td><td>低</td></tr>
+</table>
+
+<h2>1. 全局页：路由策略入口显示已选 APP 数量</h2>
+<h3>目标布局</h3>
+<pre>
++------------------------------------------------------+
+| Routing                                              |
++------------------------------------------------------+
+| Route Policy             App Whitelist (12)        &gt; |
+| DNS Preset               System                    &gt; |
+| Domain Strategy          AsIs                      &gt; |
++------------------------------------------------------+
+</pre>
+<h3>实现要点</h3>
+<ul>
+  <li><code>GlobalScreen.kt</code> 的 <code>routeModeSummary(mode)</code> 扩展为接收配置，按当前模式取白名单或黑名单的条数。</li>
+  <li>仅 <code>app-whitelist</code> / <code>app-blacklist</code> 追加数量；按目标地址的模式保持原文案。</li>
+</ul>
+<h3>待确认</h3>
+<ul>
+  <li>显示格式：括号内数字（<code>App Whitelist (12)</code>）还是中文量词；系统内置分组里勾选的项是否计入总数（默认计入，同一份名单）。</li>
+</ul>
+
+<h2>2. 路由策略页：APP 名单图标 / 浅灰包名 / 系统应用分组</h2>
+<h3>目标布局</h3>
+<pre>
++------------------------------------------------------+
+| &lt; Back   Route Policy   Save                         |
++------------------------------------------------------+
+| [ Search Apps ]                                      |
++------------------------------------------------------+
+| Route Mode                                           |
++------------------------------------------------------+
+| Dest Whitelist                                     &gt; |
+| Dest Blacklist                                     &gt; |
+| App Whitelist            [v]                       &gt; |
+| App Blacklist                                      &gt; |
++------------------------------------------------------+
+| App Whitelist (12)                                   |
++------------------------------------------------------+
+| [icon] App Name          [v]                       &gt; |
+|           com.example.app                            |
+| [icon] Another App       [ ]                       &gt; |
+|           com.example.another                        |
++------------------------------------------------------+
+| System Apps                                          |
++------------------------------------------------------+
+| [icon] System App        [v]                       &gt; |
+|           com.android.system                         |
++------------------------------------------------------+
+</pre>
+<h3>实现要点</h3>
+<ul>
+  <li><code>AppEntry</code> 增加图标字段，用 <code>PackageManager</code> 加载应用图标；无图标时给占位。</li>
+  <li>包名 <code>caption</code> 显式使用 <code>CupertinoTheme.colorScheme.secondaryLabel</code>，与名称形成层级。</li>
+  <li>列表末尾新增独立 section 展示系统内置应用；本页所有右侧勾统一为 <code>CupertinoIcons.Outlined.Checkmark</code> + accent 色。</li>
+</ul>
+<h3>待确认</h3>
+<ul>
+  <li>系统应用判定口径（<code>FLAG_SYSTEM</code> / <code>FLAG_UPDATED_SYSTEM_APP</code>）、是否限于有 launcher 入口的应用、搜索时是否保留分组、组内排序规则。</li>
+</ul>
+
+<h2>3. DNS 预设页：自定义 DNS 服务商入口</h2>
+<h3>目标布局</h3>
+<pre>
++------------------------------------------------------+
+| &lt; Back   DNS Preset   Save                           |
++------------------------------------------------------+
+| [ +  Add Custom DNS Provider ]                       |
++------------------------------------------------------+
+| Choose One                                           |
++------------------------------------------------------+
+| System                   [v]                       &gt; |
+| Ali DNS                                            &gt; |
+| Ali DoH                                            &gt; |
+| Cloudflare                                         &gt; |
+| Cloudflare DoH                                     &gt; |
+| My DoH                   doh.example               &gt; |
++------------------------------------------------------+
+</pre>
+<h3>实现要点</h3>
+<ul>
+  <li>在通用 <code>ChoicePage</code> 上方增加横条按钮；扩展 <code>ChoiceSpec</code> 支持可选的顶部动作与底部说明。</li>
+  <li>新建页填写名称、类型（普通 DNS / DoH）与地址：普通 DNS 为 IP（可多个），DoH 为 <code>https://</code> 开头的 URL。</li>
+  <li>底层 <code>gobridge/dns.go</code> 已支持 <code>custom</code> 预设与 <code>dnsCustom</code>，Kotlin 模型也已有对应字段，无需改配置结构。</li>
+</ul>
+<h3>待确认</h3>
+<ul>
+  <li>横条按钮样式与跳转方式；一个服务商允许单地址还是多地址；多条自定义记录如何存储；是否支持编辑删除。</li>
+</ul>
+
+<h2>4. 订阅分组：未分组置顶 + 拖动改变分组顺序</h2>
+<h3>目标布局</h3>
+<pre>
++------------------------------------------------------+
+| &lt; Back   Group Filter   Save                         |
++------------------------------------------------------+
+| Ungrouped                [v] pinned                &gt; |
++------------------------------------------------------+
+| ||| Subscription A       [v]                       &gt; |
+| ||| Subscription B       [ ]                       &gt; |
+| ||| Subscription C       [v]                       &gt; |
++------------------------------------------------------+
+</pre>
+<h3>实现要点</h3>
+<ul>
+  <li><code>Ungrouped</code> 固定在第一位、强制勾选、不显示拖动手柄；其余订阅分组带手柄可重排。</li>
+  <li>排序结果持久化，并作用于服务器列表的分组显示顺序。</li>
+</ul>
+<div class="note">
+  <strong>难度提示：</strong>compose-cupertino 的 <code>section { link }</code> DSL 不提供拖拽重排能力，需要在 <code>LazyColumn</code> 上自行实现长按拖动与位移动画（或引入 reorderable 方案），并保持 cupertino 外观与触感反馈一致。动工前应先验证可行性。
+</div>
+<h3>待确认</h3>
+<ul>
+  <li>排序随右上角「保存」统一提交还是即时生效；服务器列表是否完全沿用筛选页顺序。</li>
+</ul>
+
+<h2>5. 订阅编辑页：按钮合并为一组</h2>
+<h3>目标布局</h3>
+<pre>
++------------------------------------------------------+
+| &lt; Back   Edit Subscription   Save                    |
++------------------------------------------------------+
+| Subscription Info                                    |
++------------------------------------------------------+
+| Name                     example                   &gt; |
+| URL                      https://...               &gt; |
++------------------------------------------------------+
+| Actions                                              |
++------------------------------------------------------+
+| Copy Subscription URL                              &gt; |
+| Test All Nodes           (12)                      &gt; |
+| Update Subscription                                &gt; |
+| Last result: OK - 12 nodes                           |
++------------------------------------------------------+
+| Delete Subscription                                &gt; |
++------------------------------------------------------+
+</pre>
+<h3>实现要点</h3>
+<ul>
+  <li>「复制订阅地址」「测速本订阅节点」「更新订阅」合并进同一个 section；「删除订阅」保持独立 section 与 destructive 样式。</li>
+  <li>表单字段 section 不变。</li>
+</ul>
+<h3>待确认</h3>
+<ul>
+  <li>合并组的标题；「上次结果」「提示」等非按钮行的归属。</li>
+</ul>
+
+<h2>6. 策略编辑页：说明文本取代「规则信息」标题</h2>
+<h3>目标布局</h3>
+<pre>
++------------------------------------------------------+
+| &lt; Back   Edit Policy   Save                          |
++------------------------------------------------------+
+| Type decides matching; Value is the target only;     |
+| Action: Direct/Proxy/Block. Rules run in order.      |
++------------------------------------------------------+
+| Type                     Domain (with subdomains)  &gt; |
+| Value                    example.com               &gt; |
+| Action                   Proxy                     &gt; |
++------------------------------------------------------+
+| Share &amp; Links                                        |
++------------------------------------------------------+
+| Copy Rule JSON                                     &gt; |
++------------------------------------------------------+
+| Delete Rule                                        &gt; |
++------------------------------------------------------+
+</pre>
+<h3>实现要点</h3>
+<ul>
+  <li>删除页面顶部那段独立的灰色提示文本（<code>EditScreens.kt:423</code>），把它作为 section 标题放在原「规则信息」的位置。</li>
+  <li>长文本需兼顾 <code>sectionTitle()</code> 样式与换行，保持 iOS 分组列表外观。</li>
+</ul>
+<h3>待确认</h3>
+<ul>
+  <li>沿用 <code>sectionTitle()</code> 还是保留小号灰字；标题换行后与首行的间距。</li>
+</ul>
+
+<h2>7. 类型选择页：下方增加写法与规则说明</h2>
+<h3>目标布局</h3>
+<pre>
++------------------------------------------------------+
+| &lt; Back   Type   Save                                 |
++------------------------------------------------------+
+| Choose One                                           |
++------------------------------------------------------+
+| Domain (with subdomains) [v]                       &gt; |
+| Domain (exact)                                     &gt; |
+| IP / CIDR                                          &gt; |
++------------------------------------------------------+
+| Domain (with subdomains): example.com matches        |
+| example.com and all its subdomains.                  |
+| Domain (exact): example.com matches itself only.     |
+| IP / CIDR: 1.2.3.4 or 10.0.0.0/8.                    |
++------------------------------------------------------+
+</pre>
+<h3>实现要点</h3>
+<ul>
+  <li>在 <code>ChoiceSpec</code> / <code>ChoicePage</code> 增加可选底部说明字段；说明覆盖三种类型的写法与匹配规则。</li>
+  <li>示例文案见框线图，语义以 <code>POLICY_TYPES</code> 为准（<code>domain</code> / <code>full</code> / <code>ip</code>）。</li>
+</ul>
+<h3>待确认</h3>
+<ul>
+  <li>固定总述还是随选中项动态变化；一段总述还是每项一行；「动作」页是否也加。</li>
+</ul>
+
+<h2>8. 全局交互约定：右侧勾选样式统一</h2>
+<p>所有在行右侧以打勾表达选中状态的地方（单选、多选、APP 名单、订阅分组等），一律使用与路由模式四个选项相同的样式：<code>CupertinoIcons.Outlined.Checkmark</code>、tint 为 <code>CupertinoTheme.colorScheme.accent</code>、<code>contentDescription = "已选中"</code>，参考 <code>RoutePolicyScreen.kt</code> 的 <code>radioRow</code>。现有使用 <code>CupertinoCheckBox</code>、<code>CheckmarkCircle</code> 的地方逐步收敛；Switch 开关不在此列。该约定已写入 <code>docs/014-UI_INTERACTION_SPEC.md</code>。</p>
+
+<h2>9. 技术风险与待确认汇总</h2>
+<table>
+  <tr><th>类别</th><th>内容</th><th>处理建议</th></tr>
+  <tr><td>高风险</td><td>分组拖动排序：cupertino 的 section DSL 无重排能力</td><td>先做技术验证，再决定是否引入 reorderable 方案</td></tr>
+  <tr><td>结构扩展</td><td><code>ChoicePage</code> 需要承载顶部按钮与底部说明</td><td>扩展 <code>ChoiceSpec</code>，保持通用页复用</td></tr>
+  <tr><td>配置</td><td>自定义 DNS、分组排序的持久化字段</td><td>DNS 已有 <code>dnsCustom</code>；排序字段需新增</td></tr>
+  <tr><td>文案</td><td>数量格式、说明文案、标题样式</td><td>开发前统一确认，避免返工</td></tr>
+</table>
+
+</body>
+</html>
