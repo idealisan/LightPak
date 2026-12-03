@@ -335,11 +335,9 @@ fun SubscriptionEditScreen(
             labeledField("地址", url) { url = it.trim() }
             if (error != null) labeledRow("错误", error ?: "")
         }
-        section(title = { CupertinoText("分享与链接".sectionTitle()) }) {
+        section {
             actionRow("复制订阅地址") { clipboard.setText(AnnotatedString(url)) }
-        }
-        if (original != null) {
-            section(title = { CupertinoText("节点操作".sectionTitle()) }) {
+            if (original != null) {
                 val nodes = config.servers.filter { it.subscriptionId == subscriptionId }
                 actionRow(
                     label = if (testing) "测速中…" else "测速本订阅节点",
@@ -356,8 +354,6 @@ fun SubscriptionEditScreen(
                         }
                     }
                 }
-            }
-            section(title = { CupertinoText("更新订阅".sectionTitle()) }) {
                 actionRow("更新订阅") { vm.updateSubscription(subscriptionId) }
                 labeledRow(
                     "上次结果",
@@ -371,6 +367,8 @@ fun SubscriptionEditScreen(
                     labeledRow("提示", "请先保存修改；更新使用已保存的订阅地址")
                 }
             }
+        }
+        if (original != null) {
             section {
                 actionRow("删除订阅", destructive = true) {
                     if (vm.requestRemoveSubscription(subscriptionId)) onBack()
@@ -418,23 +416,20 @@ fun PolicyEditScreen(
         contentPadding = PaddingValues(bottom = bottomPadding),
         overscrollEffect = overscroll,
     ) {
-        // Group description sits outside the section as a plain grey caption,
-        // not as a row inside the card.
-        item {
-            CupertinoText(
-                "类型决定匹配方式；值只填目标；动作：直连/代理/拦截。规则自上而下按顺序匹配。",
-                modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 8.dp),
-                style = CupertinoTheme.typography.body.copy(
-                    fontSize = CupertinoTheme.typography.body.fontSize * 2f / 3f,
-                ),
-                color = CupertinoTheme.colorScheme.secondaryLabel,
-            )
-        }
-        section(title = { CupertinoText("规则信息".sectionTitle()) }) {
+        section {
             labeledPicker("类型", draft.type, POLICY_TYPES, onChange = { onDraftChange(draft.copy(type = it)) }, onPick = onPick)
             labeledField("值", draft.value) { draft = draft.copy(value = it.trim()) }
             labeledPicker("动作", draft.action, POLICY_ACTIONS, onChange = { onDraftChange(draft.copy(action = it)) }, onPick = onPick)
             if (error != null) labeledRow("错误", error ?: "")
+        }
+        item {
+            CupertinoText(
+                "类型决定匹配方式；值只填目标；动作：直连/代理/拦截。规则自上而下按顺序匹配。",
+                modifier = Modifier.padding(horizontal = 36.dp, vertical = 2.dp),
+                style = CupertinoTheme.typography.footnote.copy(
+                    color = CupertinoTheme.colorScheme.secondaryLabel,
+                ),
+            )
         }
         section(title = { CupertinoText("分享与链接".sectionTitle()) }) {
             actionRow("复制规则 JSON") {

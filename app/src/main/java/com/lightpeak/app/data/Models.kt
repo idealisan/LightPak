@@ -22,6 +22,8 @@ data class AppConfig(
     @SerialName("domainResolution") val domainResolution: String = "none",
     @SerialName("appWhitelist") val appWhitelist: Set<String> = emptySet(),
     @SerialName("appBlacklist") val appBlacklist: Set<String> = emptySet(),
+    // Subscription group display order (subscription ids). UNGROUPED is always first and not stored here.
+    @SerialName("groupOrder") val groupOrder: List<String> = emptyList(),
 )
 
 const val UNGROUPED_GROUP = "__ungrouped__"
@@ -41,6 +43,11 @@ data class GlobalConfig(
     @SerialName("domainStrategy") val domainStrategy: String = "asis",
     @SerialName("dnsPreset") val dnsPreset: String = "system",
     @SerialName("dnsCustom") val dnsCustom: String = "",
+    // Id of the active custom DNS provider; its name is shown on the route-policy DNS row.
+    @SerialName("dnsProviderId") val dnsProviderId: String = "",
+    // Custom DNS providers live in their own config section. Selecting one syncs its
+    // addresses into dnsCustom so the embedded gobridge keeps working unchanged.
+    @SerialName("dnsProviders") val dnsProviders: List<DnsProviderConfig> = emptyList(),
     @SerialName("tunEnabled") val tunEnabled: Boolean = true,
     @SerialName("tunName") val tunName: String = "",
     @SerialName("tunMtu") val tunMtu: Double = 1500.0,
@@ -48,6 +55,15 @@ data class GlobalConfig(
     @SerialName("proxyEnabled") val proxyEnabled: Boolean = false,
     @SerialName("speedNotification") val speedNotification: Boolean = false,
     val policies: List<PolicyConfig> = emptyList(),
+)
+
+@Serializable
+data class DnsProviderConfig(
+    val id: String = "",
+    val name: String = "",
+    // "normal" = plain DNS (IP addresses), "doh" = DNS over HTTPS (https:// URLs).
+    val type: String = "normal",
+    val addresses: List<String> = emptyList(),
 )
 
 @Serializable

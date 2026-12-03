@@ -31,7 +31,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import io.github.robinpcrd.cupertino.CupertinoCheckBox
 import io.github.robinpcrd.cupertino.CupertinoDropdownMenu
 import io.github.robinpcrd.cupertino.CupertinoIcon
 import io.github.robinpcrd.cupertino.CupertinoSwipeBox
@@ -43,7 +42,7 @@ import io.github.robinpcrd.cupertino.section.CupertinoSectionDefaults
 import io.github.robinpcrd.cupertino.swipebox.CupertinoSwipeBoxItem
 import io.github.robinpcrd.cupertino.swipebox.rememberCupertinoSwipeBoxState
 import io.github.robinpcrd.cupertino.icons.CupertinoIcons
-import io.github.robinpcrd.cupertino.icons.outlined.CheckmarkCircle
+import io.github.robinpcrd.cupertino.icons.outlined.Checkmark
 import io.github.robinpcrd.cupertino.section.LazySectionScope
 import io.github.robinpcrd.cupertino.section.link
 import io.github.robinpcrd.cupertino.theme.CupertinoTheme
@@ -345,7 +344,13 @@ fun LazySectionScope.selectableRow(
                 CupertinoText(title)
                 if (caption != null) CupertinoText(caption)
             }
-            CupertinoCheckBox(checked = checked, onCheckedChange = null)
+            if (checked) {
+                CupertinoIcon(
+                    imageVector = CupertinoIcons.Outlined.Checkmark,
+                    tint = CupertinoTheme.colorScheme.accent,
+                    contentDescription = "已选中",
+                )
+            }
         }
     }
 }

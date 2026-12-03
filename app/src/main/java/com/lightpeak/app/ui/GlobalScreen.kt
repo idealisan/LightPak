@@ -119,20 +119,7 @@ fun GlobalScreen(
             link(
                 onClick = { onNavigate("route-policy") },
                 title = { CupertinoText("路由策略") },
-                caption = { CupertinoText(routeModeSummary(config.routeMode)) },
-            )
-            link(
-                onClick = { onNavigate("dns") },
-                title = { CupertinoText("DNS 预设") },
-                caption = {
-                    CupertinoText(
-                        when (global.dnsPreset) {
-                            "ali", "ali-doh" -> "阿里"
-                            "cf", "cf-doh" -> "Cloudflare"
-                            else -> "系统"
-                        },
-                    )
-                },
+                caption = { CupertinoText(routeModeSummary(config)) },
             )
         }
 
@@ -215,11 +202,12 @@ fun GlobalScreen(
 }
 
 /** Short caption shown on the 路由策略 entry row in the global settings. */
-private fun routeModeSummary(mode: String): String = when (mode) {
+private fun routeModeSummary(config: com.lightpeak.app.data.AppConfig): String = when (config.routeMode) {
     "dest-whitelist" -> "按目标地址白名单"
     "dest-blacklist" -> "按目标地址黑名单"
-    "app-whitelist" -> "按 APP 白名单"
-    "app-blacklist" -> "按 APP 黑名单"
+    // Both third-party and system apps live in the same selection set.
+    "app-whitelist" -> "按 App 白名单 (${config.appWhitelist.size})"
+    "app-blacklist" -> "按 App 黑名单 (${config.appBlacklist.size})"
     else -> "按目标地址白名单"
 }
 

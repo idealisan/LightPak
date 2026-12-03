@@ -26,6 +26,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import com.lightpeak.app.data.DnsProviderConfig
 import com.lightpeak.app.data.newId
 import com.lightpeak.app.vm.MainViewModel
 import kotlinx.coroutines.launch
@@ -54,7 +55,7 @@ import io.github.robinpcrd.cupertino.default
 import io.github.robinpcrd.cupertino.destructive
 import io.github.robinpcrd.cupertino.icons.CupertinoIcons
 import io.github.robinpcrd.cupertino.icons.filled.Bell
-import io.github.robinpcrd.cupertino.icons.outlined.CheckmarkCircle
+import io.github.robinpcrd.cupertino.icons.outlined.Checkmark
 import io.github.robinpcrd.cupertino.icons.filled.House
 import io.github.robinpcrd.cupertino.icons.filled.PersonCropSquare
 import io.github.robinpcrd.cupertino.icons.outlined.ChevronBackward
@@ -112,6 +113,7 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
         "route-policy" -> "路由策略"
         "domain" -> "域名策略"
         "dns" -> "DNS 预设"
+        "dns-edit" -> "编辑自定义 DNS"
         "server-edit" -> "编辑服务器"
         "subscription-edit" -> "编辑订阅"
         "policy-edit" -> "编辑规则"
@@ -130,13 +132,14 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
     // composition when a choice page is pushed on top.
     var serverDraft by remember { mutableStateOf<com.lightpeak.app.data.ServerConfig?>(null) }
     var policyDraft by remember { mutableStateOf<com.lightpeak.app.data.PolicyConfig?>(null) }
+    var dnsProviderDraft by remember { mutableStateOf<DnsProviderConfig?>(null) }
     // Selection is staged here: rows only move the checkmark, the top-bar Save
     // button applies it. Back discards it.
     var choicePending by remember { mutableStateOf<String?>(null) }
     fun choiceSpecFor(kind: String): ChoiceSpec = when (kind) {
         "domain" -> ChoiceSpec(
             title = "域名策略",
-            options = listOf("AsIs" to "asis", "IPIfNonMatch" to "ipifnonmatch"),
+            options = listOf("原样使用" to "asis", "未匹配时解析为 IP" to "ipifnonmatch"),
             current = vm.config.value.global.domainStrategy,
             onSelect = { value -> vm.updateGlobal { cfg -> cfg.copy(domainStrategy = value) } },
         )
@@ -154,6 +157,7 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
         )
         else -> ChoiceSpec("选择", emptyList(), "") {}
     }
+
     fun push(next: NavRoute) {
         stack = stack + next
         menuExpanded = false
@@ -174,6 +178,7 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
             menuActions = emptyList()
             serverDraft = null
             policyDraft = null
+            dnsProviderDraft = null
         }
     }
 
@@ -187,7 +192,91 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
         pendingDestructive = null
         serverDraft = null
         policyDraft = null
+        dnsProviderDraft = null
         choicePending = null
+    }
+
+    /** Apply the staged DNS selection. Custom ids carry the "custom:" prefix. */
+    fun applyDnsSelection(value: String) {
+        if (value.startsWith("custom:")) {
+            val id = value.removePrefix("custom:")
+            val provider = vm.config.value.global.dnsProviders.firstOrNull { it.id == id }
+            if (provider != null) {
+                vm.updateGlobal { g ->
+                    g.copy(
+                        dnsPreset = "custom",
+                        dnsProviderId = id,
+                        dnsCustom = provider.addresses.joinToString(","),
+                    )
+                }
+            }
+        } else {
+            vm.updateGlobal { g ->
+                g.copy(dnsPreset = value, dnsProviderId = "", dnsCustom = "")
+            }
+        }
+    }
+
+    fun saveDnsProvider(provider: DnsProviderConfig) {
+        val staged = choicePending
+        vm.updateGlobal { g ->
+            val updated = if (g.dnsProviders.any { it.id == provider.id }) {
+                g.dnsProviders.map { if (it.id == provider.id) provider else it }
+            } else {
+                g.dnsProviders + provider
+            }
+            val custom = if (g.dnsProviderId == provider.id) {
+                provider.addresses.joinToString(",")
+            } else {
+                g.dnsCustom
+            }
+            g.copy(dnsProviders = updated, dnsCustom = custom)
+        }
+        pop()
+        choicePending = staged
+    }
+
+    fun deleteDnsProvider(id: String) {
+        vm.updateGlobal { g ->
+            val wasActive = g.dnsProviderId == id
+            g.copy(
+                dnsProviders = g.dnsProviders.filterNot { it.id == id },
+                dnsProviderId = if (wasActive) "" else g.dnsProviderId,
+                dnsPreset = if (wasActive) "system" else g.dnsPreset,
+                dnsCustom = if (wasActive) "" else g.dnsCustom,
+            )
+        }
+        if (choicePending == "custom:$id") choicePending = null
+        pop()
+    }
+
+    /** DNS preset page extras: add button, custom provider rows with edit chevrons. */
+    fun dnsExtras(): ChoiceExtras {
+        val global = vm.config.value.global
+        val customRows = global.dnsProviders.map { provider ->
+            val count = provider.addresses.size
+            ChoiceExtraRow(
+                label = "${provider.name.ifBlank { "自定义 DNS" }} (${if (count == 1) "1 个地址" else "$count 个地址"})",
+                caption = when (provider.type) {
+                    "doh" -> "DoH"
+                    else -> "普通 DNS"
+                },
+                selected = choicePending == "custom:${provider.id}",
+                onClick = { choicePending = "custom:${provider.id}" },
+                onTrailingClick = {
+                    dnsProviderDraft = provider
+                    push(NavRoute("dns-edit", id = provider.id))
+                },
+            )
+        }
+        return ChoiceExtras(
+            barAction = ChoiceBarAction("添加自定义 DNS 服务商") {
+                val provider = DnsProviderConfig(id = newId(), addresses = listOf(""))
+                dnsProviderDraft = provider
+                push(NavRoute("dns-edit", id = provider.id))
+            },
+            extraSections = if (customRows.isEmpty()) emptyList() else listOf("自定义" to customRows),
+        )
     }
 
     // Edit screens call this after save/delete/set-active, which ends the edit flow.
@@ -245,9 +334,9 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
                                     },
                                     selectionIcon = {
                                         CupertinoIcon(
-                                            imageVector = CupertinoIcons.Outlined.CheckmarkCircle,
+                                            imageVector = CupertinoIcons.Outlined.Checkmark,
                                             tint = CupertinoTheme.colorScheme.accent,
-                                        contentDescription = null,
+                                            contentDescription = "已选中",
                                             modifier = Modifier.size(12.dp),
                                         )
                                     },
@@ -309,7 +398,7 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
                         }
                     } else if (route.kind in listOf(
                         "server-edit", "subscription-edit", "policy-edit",
-                        "group-filter", "route-policy",
+                        "group-filter", "route-policy", "dns-edit",
                     ) && editSaveAction != null
                     ) {
                         CupertinoButton(
@@ -320,8 +409,12 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
                         // Saving is the only way to apply a staged selection. Back discards it.
                         CupertinoButton(
                             onClick = {
-                                val spec = if (route.kind == "choice") route.choice else choiceSpecFor(route.kind)
-                                spec?.let { it.onSelect(choicePending ?: it.current) }
+                                val value = choicePending ?: ""
+                                when (route.kind) {
+                                    "dns" -> applyDnsSelection(value)
+                                    "choice" -> route.choice?.onSelect?.invoke(value)
+                                    "domain" -> choiceSpecFor("domain").onSelect(value)
+                                }
                                 pop()
                             },
                             colors = CupertinoButtonDefaults.plainButtonColors(),
@@ -444,7 +537,12 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
                     "" -> when (vm.selectedTab.value) {
                         0 -> GlobalScreen(vm, onToggleVpn, listState, bottomPadding) { name ->
                             if (name == "domain" || name == "dns") {
-                                choicePending = choiceSpecFor(name).current
+                                val g = vm.config.value.global
+                                choicePending = if (name == "dns" && g.dnsProviderId.isNotBlank()) {
+                                    "custom:${g.dnsProviderId}"
+                                } else {
+                                    choiceSpecFor(name).current
+                                }
                             }
                             push(NavRoute(name))
                         }
@@ -454,11 +552,39 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
                     }
                     "logs" -> LogScreen(vm, listState, bottomPadding) { menuActions = it }
                     "group-filter" -> GroupFilterPage(vm, bottomPadding, { pop() }) { editSaveAction = it }
-                    "route-policy" -> RoutePolicyPage(vm, bottomPadding, { pop() }) { editSaveAction = it }
-                    "domain", "dns" -> {
-                        val spec = choiceSpecFor(current.kind)
-                        ChoicePage(spec, choicePending ?: spec.current, bottomPadding) { choicePending = it }
+                    "route-policy" -> RoutePolicyPage(
+                        vm, bottomPadding, { pop() },
+                        { name ->
+                            if (name == "dns") {
+                                val g = vm.config.value.global
+                                choicePending = if (g.dnsProviderId.isNotBlank()) {
+                                    "custom:${g.dnsProviderId}"
+                                } else {
+                                    g.dnsPreset
+                                }
+                            }
+                            push(NavRoute(name))
+                        },
+                    ) { editSaveAction = it }
+                    "domain" -> {
+                        val spec = choiceSpecFor("domain")
+                        ChoicePage(spec, choicePending ?: spec.current, bottomPadding, onPendingChange = { choicePending = it })
                     }
+                    "dns" -> {
+                        val spec = choiceSpecFor("dns")
+                        ChoicePage(
+                            spec, choicePending ?: spec.current, bottomPadding,
+                            onPendingChange = { choicePending = it },
+                            extras = dnsExtras(),
+                        )
+                    }
+                    "dns-edit" -> DnsProviderEditPage(
+                        dnsProviderDraft ?: DnsProviderConfig(),
+                        bottomPadding,
+                        { dnsProviderDraft = it },
+                        { saveDnsProvider(it) },
+                        { current.id?.let(::deleteDnsProvider) },
+                    ) { editSaveAction = it }
                     "server-edit" -> ServerEditScreen(
                         vm, current.id ?: "", serverDraft, { serverDraft = it }, bottomPadding, back,
                         { editSaveAction = it },
@@ -471,7 +597,7 @@ fun MainScreen(vm: MainViewModel, onToggleVpn: () -> Unit) {
                         { spec -> choicePending = spec.current; push(NavRoute("choice", choice = spec)) },
                     )
                     "choice" -> current.choice?.let { spec ->
-                        ChoicePage(spec, choicePending ?: spec.current, bottomPadding) { choicePending = it }
+                        ChoicePage(spec, choicePending ?: spec.current, bottomPadding, onPendingChange = { choicePending = it })
                     }
                     else -> GlobalScreen(vm, onToggleVpn, listState, bottomPadding) { push(NavRoute(it)) }
                 }

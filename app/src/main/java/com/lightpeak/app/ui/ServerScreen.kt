@@ -145,14 +145,19 @@ fun ServerScreen(
             }
         } else {
             val byGroup = visibleServers.groupBy { it.groupId() }
-            // Subscription order first, ungrouped pinned at the end.
+            // Same order as the filter page: ungrouped pinned first, then
+            // subscriptions in the persisted groupOrder.
             val groups = buildList {
-                config.subscriptions.forEach { subscription ->
-                    if (subscription.id in visibleGroups) {
-                        add(subscription.id to subscription.name.ifBlank { "未命名订阅" })
-                    }
-                }
                 if (UNGROUPED_GROUP in visibleGroups) add(UNGROUPED_GROUP to "未分组")
+                MainViewModel.orderSubscriptionIds(config.subscriptions, config.groupOrder)
+                    .forEach { id ->
+                        if (id in visibleGroups) {
+                            val name = config.subscriptions
+                                .firstOrNull { it.id == id }
+                                ?.name?.ifBlank { "未命名订阅" } ?: "未命名订阅"
+                            add(id to name)
+                        }
+                    }
             }
             groups.forEach { (groupId, groupName) ->
                 val groupServers = byGroup[groupId].orEmpty()

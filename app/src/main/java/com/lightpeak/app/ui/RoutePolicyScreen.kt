@@ -1,10 +1,23 @@
 package com.lightpeak.app.ui
 
 import android.content.Context
-import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Rect
+import android.graphics.drawable.Drawable
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -13,31 +26,49 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.lightpeak.app.data.DnsProviderConfig
+import com.lightpeak.app.data.GlobalConfig
 import com.lightpeak.app.vm.MainViewModel
 import io.github.robinpcrd.cupertino.CupertinoIcon
+import io.github.robinpcrd.cupertino.CupertinoIconButton
 import io.github.robinpcrd.cupertino.CupertinoSearchTextField
 import io.github.robinpcrd.cupertino.CupertinoText
+import io.github.robinpcrd.cupertino.CupertinoTextField
 import io.github.robinpcrd.cupertino.ExperimentalCupertinoApi
 import io.github.robinpcrd.cupertino.icons.CupertinoIcons
 import io.github.robinpcrd.cupertino.icons.outlined.Checkmark
+import io.github.robinpcrd.cupertino.icons.outlined.Trash
 import io.github.robinpcrd.cupertino.section.LazySectionScope
 import io.github.robinpcrd.cupertino.section.link
 import io.github.robinpcrd.cupertino.section.section
 import io.github.robinpcrd.cupertino.section.sectionTitle
 import io.github.robinpcrd.cupertino.section.switch
 import io.github.robinpcrd.cupertino.theme.CupertinoTheme
+import java.text.Collator
+import java.util.Locale
 
-private data class AppEntry(val label: String, val packageName: String)
+private data class AppEntry(
+    val label: String,
+    val packageName: String,
+    val icon: ImageBitmap?,
+    val isSystem: Boolean,
+)
 
 private val ROUTE_MODES = listOf(
     "按目标地址白名单走代理" to "dest-whitelist",
     "按目标地址黑名单不走代理" to "dest-blacklist",
-    "按 APP 白名单走代理" to "app-whitelist",
-    "按 APP 黑名单不走代理" to "app-blacklist",
+    "按 App 白名单走代理" to "app-whitelist",
+    "按 App 黑名单不走代理" to "app-blacklist",
 )
 
 private val DOMAIN_RESOLUTIONS = listOf(
@@ -45,14 +76,63 @@ private val DOMAIN_RESOLUTIONS = listOf(
     "尝试解析为 IP" to "resolve",
 )
 
-/** Launcher apps only; package visibility may need a <queries> entry in the manifest. */
+private val DNS_PROVIDER_TYPES = listOf(
+    "普通 DNS" to "normal",
+    "加密 DNS（DoH）" to "doh",
+)
+
+private fun Drawable.toImageBitmap(): ImageBitmap {
+    val bitmap = Bitmap.createBitmap(
+        intrinsicWidth.coerceAtLeast(1),
+        intrinsicHeight.coerceAtLeast(1),
+        Bitmap.Config.ARGB_8888,
+    )
+    val canvas = Canvas(bitmap)
+    bounds = Rect(0, 0, bitmap.width, bitmap.height)
+    draw(canvas)
+    return bitmap.asImageBitmap()
+}
+
+/** All installed packages, including those without a launcher entry or any GUI. */
 private fun loadInstalledApps(context: Context): List<AppEntry> {
     val pm = context.packageManager
-    val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-    return pm.queryIntentActivities(launcher, 0)
-        .map { info -> AppEntry(info.loadLabel(pm).toString(), info.activityInfo.packageName) }
+    // Collator under zh_CN sorts Chinese by pinyin and interleaves Latin letters.
+    val collator = Collator.getInstance(Locale.CHINA).apply { strength = Collator.SECONDARY }
+    return pm.getInstalledPackages(0)
+        .mapNotNull { info ->
+            val app = info.applicationInfo ?: return@mapNotNull null
+            val label = app.loadLabel(pm).toString().ifBlank { info.packageName }
+            val icon = try {
+                app.loadIcon(pm).toImageBitmap()
+            } catch (_: Exception) {
+                null
+            }
+            AppEntry(
+                label = label,
+                packageName = info.packageName,
+                icon = icon,
+                isSystem = (app.flags and ApplicationInfo.FLAG_SYSTEM) != 0,
+            )
+        }
+        // The VPN already excludes itself via addDisallowedApplication; listing
+        // it here would conflict with that bypass.
+        .filter { it.packageName != context.packageName }
         .distinctBy { it.packageName }
-        .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
+        .sortedWith(compareBy(collator) { it.label })
+}
+
+/** Name shown on the route-policy DNS row: active custom provider or built-in preset. */
+private fun activeDnsName(global: GlobalConfig): String {
+    if (global.dnsProviderId.isNotBlank()) {
+        global.dnsProviders.firstOrNull { it.id == global.dnsProviderId }?.name?.let { return it }
+    }
+    return when (global.dnsPreset) {
+        "ali" -> "阿里"
+        "ali-doh" -> "阿里 DoH"
+        "cf" -> "Cloudflare"
+        "cf-doh" -> "Cloudflare DoH"
+        else -> "系统"
+    }
 }
 
 /** A single-choice row with the iOS checkmark on the trailing edge. */
@@ -73,6 +153,65 @@ private fun LazySectionScope.radioRow(label: String, selected: Boolean, onClick:
     )
 }
 
+/** An installed-app row: icon, name, package caption and a trailing checkmark. */
+@OptIn(ExperimentalCupertinoApi::class)
+private fun LazySectionScope.appRow(
+    app: AppEntry,
+    maxTextWidth: Dp,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    link(
+        onClick = { onCheckedChange(!checked) },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (app.icon != null) {
+                    Image(
+                        bitmap = app.icon,
+                        contentDescription = null,
+                        modifier = Modifier.size(32.dp),
+                    )
+                } else {
+                    Spacer(Modifier.size(32.dp))
+                }
+                Spacer(Modifier.size(10.dp))
+                androidx.compose.foundation.layout.Column(
+                    Modifier.weight(1f).widthIn(max = maxTextWidth),
+                ) {
+                    CupertinoText(
+                        app.label,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    CupertinoText(
+                        app.packageName,
+                        style = CupertinoTheme.typography.caption1.copy(
+                            color = CupertinoTheme.colorScheme.secondaryLabel,
+                        ),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        },
+        trailingIcon = {
+            // Same footprint whether or not the row is selected, so the text
+            // column never shrinks when the checkmark appears.
+            Box(Modifier.width(24.dp), contentAlignment = Alignment.CenterEnd) {
+                if (checked) {
+                    CupertinoIcon(
+                        imageVector = CupertinoIcons.Outlined.Checkmark,
+                        tint = CupertinoTheme.colorScheme.accent,
+                        contentDescription = "已选中",
+                    )
+                }
+            }
+        },
+    )
+}
+
 /**
  * Routing policy editor. Every option is edited in place; nothing is applied
  * until the top-right Save button invokes the callback registered through
@@ -84,6 +223,7 @@ fun RoutePolicyPage(
     vm: MainViewModel,
     bottomPadding: Dp,
     onBack: () -> Unit,
+    onNavigate: (String) -> Unit = {},
     onRegisterSave: ((() -> Unit) -> Unit)? = null,
 ) {
     val config by vm.config.collectAsState()
@@ -97,28 +237,25 @@ fun RoutePolicyPage(
     var blacklist by remember { mutableStateOf(config.appBlacklist) }
     var routeAds by remember { mutableStateOf(config.global.routeAds) }
     var query by remember { mutableStateOf("") }
+    // Display-only preference; not persisted in the config model.
+    var showAndroidSystemApps by remember { mutableStateOf(true) }
+    // Measured on the AVD: card margin 18dp + row inset 19dp per side. The
+    // remaining width is split by the icon, gap and fixed checkmark slot.
+    val appTextMaxWidth = LocalConfiguration.current.screenWidthDp.dp -
+        18.dp * 2 - 19.dp * 2 - 32.dp - 10.dp - 24.dp
 
     val apps = remember(context) { loadInstalledApps(context) }
     val destMode = routeMode == "dest-whitelist" || routeMode == "dest-blacklist"
     val selectedApps = if (routeMode == "app-whitelist") whitelist else blacklist
-    val visibleApps = remember(apps, query) {
-        if (query.isBlank()) {
-            apps
-        } else {
-            val keyword = query.trim()
-            apps.filter {
-                it.label.contains(keyword, ignoreCase = true) ||
-                    it.packageName.contains(keyword, ignoreCase = true)
-            }
-        }
-    }
+    val keyword = query.trim()
+    fun matches(app: AppEntry) = keyword.isBlank() ||
+        app.label.contains(keyword, ignoreCase = true) ||
+        app.packageName.contains(keyword, ignoreCase = true)
+    val thirdPartyApps = apps.filter { !it.isSystem && matches(it) }
+    val systemApps = apps.filter { it.isSystem && matches(it) }
 
     fun save() {
-        vm.setRouteMode(routeMode)
-        vm.setDomainResolution(domainResolution)
-        vm.setAppWhitelist(whitelist)
-        vm.setAppBlacklist(blacklist)
-        vm.updateGlobal { it.copy(routeAds = routeAds) }
+        vm.saveRoutePolicy(routeMode, domainResolution, whitelist, blacklist, routeAds)
         onBack()
     }
 
@@ -137,8 +274,10 @@ fun RoutePolicyPage(
                 CupertinoSearchTextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { CupertinoText("搜索应用") },
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    placeholder = { CupertinoText("搜索 App") },
+                    // The field has its own ~18dp inset; no extra horizontal
+                    // padding so its edges line up with the section cards.
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                 )
             }
         }
@@ -165,7 +304,13 @@ fun RoutePolicyPage(
                         domainResolution = value
                     }
                 }
+                link(
+                    onClick = { onNavigate("dns") },
+                    title = { CupertinoText("DNS 预设") },
+                    caption = { CupertinoText(activeDnsName(config.global)) },
+                )
             }
+            groupNote("域名解析策略仅对名单外的域名生效；名单内的域名始终不会解析为 IP。")
             section {
                 switch(
                     checked = routeAds,
@@ -174,20 +319,151 @@ fun RoutePolicyPage(
                 )
             }
         } else {
-            val listTitle = if (routeMode == "app-whitelist") "APP 白名单" else "APP 黑名单"
-            section(title = { CupertinoText("$listTitle（已选 ${selectedApps.size}）".sectionTitle()) }) {
-                visibleApps.forEach { app ->
-                    selectableRow(
-                        title = app.label,
-                        caption = app.packageName,
+            val isWhitelist = routeMode == "app-whitelist"
+            val listTitle = if (isWhitelist) {
+                "App 白名单 (${selectedApps.size})"
+            } else {
+                "App 黑名单 (${selectedApps.size})"
+            }
+            val systemTitle = if (isWhitelist) "白名单 - 系统 App" else "黑名单 - 系统 App"
+            // sectionTitle() uppercases "App"; keep the caption text as typed.
+            section(title = {
+                CupertinoText(
+                    listTitle,
+                    style = CupertinoTheme.typography.footnote.copy(
+                        color = CupertinoTheme.colorScheme.secondaryLabel,
+                    ),
+                )
+            }) {
+                thirdPartyApps.forEach { app ->
+                    appRow(
+                        app = app,
+                        maxTextWidth = appTextMaxWidth,
                         checked = app.packageName in selectedApps,
                         onCheckedChange = { checked ->
                             val next = if (checked) selectedApps + app.packageName else selectedApps - app.packageName
-                            if (routeMode == "app-whitelist") whitelist = next else blacklist = next
+                            if (isWhitelist) whitelist = next else blacklist = next
                         },
                     )
                 }
             }
+            section(title = {
+                CupertinoText(
+                    systemTitle,
+                    style = CupertinoTheme.typography.footnote.copy(
+                        color = CupertinoTheme.colorScheme.secondaryLabel,
+                    ),
+                )
+            }) {
+                switch(
+                    checked = showAndroidSystemApps,
+                    onCheckedChange = { showAndroidSystemApps = it },
+                    title = { CupertinoText("显示安卓系统 App") },
+                )
+                systemApps
+                    .filter { showAndroidSystemApps || !it.packageName.startsWith("com.android.") }
+                    .forEach { app ->
+                    appRow(
+                        app = app,
+                        maxTextWidth = appTextMaxWidth,
+                        checked = app.packageName in selectedApps,
+                        onCheckedChange = { checked ->
+                            val next = if (checked) selectedApps + app.packageName else selectedApps - app.packageName
+                            if (isWhitelist) whitelist = next else blacklist = next
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** An action row without the navigation chevron that `link` adds by default. */
+@OptIn(ExperimentalCupertinoApi::class)
+private fun LazySectionScope.actionRow(label: String, color: Color = Color.Unspecified, onClick: () -> Unit) {
+    item { padding ->
+        Row(
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxWidth()
+                .clickable(onClick = onClick),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CupertinoText(label, color = color)
+        }
+    }
+}
+
+/** Editor for one custom DNS provider. Save/delete are wired by MainScreen. */
+@OptIn(ExperimentalCupertinoApi::class)
+@Composable
+fun DnsProviderEditPage(
+    draft: DnsProviderConfig,
+    bottomPadding: Dp,
+    onDraftChange: (DnsProviderConfig) -> Unit,
+    onSave: (DnsProviderConfig) -> Unit,
+    onDelete: () -> Unit,
+    onRegisterSave: ((() -> Unit) -> Unit)? = null,
+) {
+    val overscroll = rememberCupertinoOverscrollEffect()
+    LaunchedEffect(draft) { onRegisterSave?.invoke({ onSave(draft) }) }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .cupertinoOverscroll(overscroll),
+        contentPadding = PaddingValues(bottom = bottomPadding),
+        overscrollEffect = overscroll,
+    ) {
+        section(title = { CupertinoText("服务商信息".sectionTitle()) }) {
+            labeledField("名称", draft.name, placeholder = "自定义 DNS") {
+                onDraftChange(draft.copy(name = it))
+            }
+        }
+
+        section(title = { CupertinoText("类型".sectionTitle()) }) {
+            DNS_PROVIDER_TYPES.forEach { (label, value) ->
+                radioRow(label = label, selected = draft.type == value) {
+                    onDraftChange(draft.copy(type = value))
+                }
+            }
+        }
+
+        section(title = { CupertinoText("地址".sectionTitle()) }) {
+            draft.addresses.forEachIndexed { index, address ->
+                item { padding ->
+                    Row(
+                        modifier = Modifier.padding(padding).fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CupertinoTextField(
+                            value = address,
+                            onValueChange = { new ->
+                                val next = draft.addresses.toMutableList()
+                                next[index] = new
+                                onDraftChange(draft.copy(addresses = next))
+                            },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                        )
+                        CupertinoIconButton(onClick = {
+                            onDraftChange(draft.copy(addresses = draft.addresses.filterIndexed { i, _ -> i != index }))
+                        }) {
+                            CupertinoIcon(
+                                imageVector = CupertinoIcons.Outlined.Trash,
+                                contentDescription = "删除地址",
+                            )
+                        }
+                    }
+                }
+            }
+            actionRow("添加地址") {
+                onDraftChange(draft.copy(addresses = draft.addresses + ""))
+            }
+        }
+
+        section {
+            actionRow("删除服务商", color = Color(0xFFFF3B30), onClick = onDelete)
         }
     }
 }

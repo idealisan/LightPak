@@ -46,17 +46,19 @@
 <h2>需求总览</h2>
 <table>
   <tr><th>#</th><th>需求</th><th>页面</th><th>难度</th></tr>
-  <tr><td>1</td><td>路由策略入口显示已选 APP 数量</td><td>全局设置页</td><td>低</td></tr>
-  <tr><td>2</td><td>APP 名单图标 + 浅灰包名 + 系统应用单独分组</td><td>路由策略页</td><td>中</td></tr>
+  <tr><td>1</td><td>路由策略入口显示已选 App 数量</td><td>全局设置页</td><td>低</td></tr>
+  <tr><td>2</td><td>App 名单图标 + 浅灰包名 + 系统App单独分组</td><td>路由策略页</td><td>中</td></tr>
   <tr><td>3</td><td>路由策略页内 DNS 入口 + 自定义 DNS 服务商（普通 DNS / DoH）</td><td>路由策略页（目标地址区）</td><td>中</td></tr>
   <tr><td>4</td><td>未分组置顶 + 拖动改变分组顺序</td><td>订阅分组筛选页</td><td><strong>高</strong></td></tr>
   <tr><td>5</td><td>按钮合并为一组，删除订阅单独一组</td><td>订阅编辑页</td><td>低</td></tr>
-  <tr><td>6</td><td>说明文本取代「规则信息」标题</td><td>策略编辑页</td><td>低</td></tr>
+  <tr><td>6</td><td>说明文本移到卡片下方，作为 footnote</td><td>策略编辑页</td><td>低</td></tr>
   <tr><td>7</td><td>类型页下方增加写法与规则说明（动作页同样加）</td><td>类型 / 动作选择页</td><td>低</td></tr>
   <tr><td>8</td><td>右侧勾选样式全局统一</td><td>所有选择 / 多选页</td><td>低</td></tr>
+  <tr><td>9</td><td>用户可见文案术语统一（App）与 sectionTitle 例外</td><td>所有页面</td><td>低</td></tr>
+  <tr><td>10</td><td>路由策略保存单次写盘，修复返回卡顿</td><td>路由策略页</td><td>低</td></tr>
 </table>
 
-<h2>1. 全局页：路由策略入口显示已选 APP 数量</h2>
+<h2>1. 全局页：路由策略入口显示已选 App 数量</h2>
 <h3>目标布局</h3>
 <pre>
 ┌──────────────────────────────────────────┐
@@ -77,10 +79,10 @@
 </ul>
 <h3>已确认</h3>
 <ul>
-  <li>括号内只显示一个数字，如 <code>App Whitelist (12)</code>，不加中文量词；系统内置分组里勾选的项计入总数，与第三方应用合并计算。</li>
+  <li>括号内只显示一个数字，如 <code>App Whitelist (12)</code>，不加中文量词；系统内置分组里勾选的项计入总数，与第三方App合并计算。</li>
 </ul>
 
-<h2>2. 路由策略页：APP 名单图标 / 浅灰包名 / 系统应用分组</h2>
+<h2>2. 路由策略页：App 名单图标 / 浅灰包名 / 系统App分组</h2>
 <h3>目标布局：按目标地址模式</h3>
 <pre>
 ┌──────────────────────────────────────────┐
@@ -102,8 +104,8 @@
 │ └──────────────────────────────────────┘ │
 └──────────────────────────────────────────┘
 </pre>
-<p>选中「按目标地址白名单 / 黑名单」时，配置区包含域名解析策略、DNS 预设与去广告开关；DNS 预设入口只在此模式出现，按 APP 的两种模式下不显示。</p>
-<h3>目标布局：按 APP 模式</h3>
+<p>选中「按目标地址白名单 / 黑名单」时，配置区包含域名解析策略、DNS 预设与去广告开关；DNS 预设入口只在此模式出现，按 App 的两种模式下不显示。域名解析策略分组下方另有一行 group 外 footnote：「域名解析策略仅对名单外的域名生效；名单内的域名始终不会解析为 IP。」，与卡片内文字左对齐（36.dp/2.dp）。</p>
+<h3>目标布局：按 App 模式</h3>
 <pre>
 ┌──────────────────────────────────────────┐
 │ &lt; Back   Route Policy      Save          │
@@ -133,14 +135,19 @@
 </pre>
 <h3>实现要点</h3>
 <ul>
-  <li><code>AppEntry</code> 增加图标字段；应用列表改为枚举全部已安装应用（含无 launcher 入口、无 GUI 的），用 <code>PackageManager</code> 加载图标，无图标给占位。</li>
+  <li><code>AppEntry</code> 增加图标字段；App列表改为枚举全部已安装App（含无 launcher 入口、无 GUI 的），用 <code>PackageManager</code> 加载图标，无图标给占位；名单中过滤掉本 App 自身（<code>context.packageName</code>），与 <code>addDisallowedApplication</code> 防回环配置保持一致。</li>
   <li>包名 <code>caption</code> 显式使用 <code>CupertinoTheme.colorScheme.secondaryLabel</code>，与名称形成层级。</li>
-  <li>列表末尾新增独立 section 展示系统内置应用；本页所有右侧勾统一为 <code>CupertinoIcons.Outlined.Checkmark</code> + accent 色。</li>
+  <li>搜索框 <code>fillMaxWidth()</code>，只保留纵向 8.dp padding，不加横向 padding，使其边缘与卡片对齐。</li>
+  <li>App 名称与包名限宽不换行：<code>maxLines = 1</code> + <code>TextOverflow.Ellipsis</code>；最大宽度 = 行宽 − 2×18.dp（卡片边距）− 2×19.dp（行内边距）− 32.dp（图标）− 10.dp（间距）− 24.dp（勾预留），勾用固定 24.dp 占位避免勾选时文本抖动。</li>
+  <li>列表末尾新增独立 section 展示系统内置App，顶部放 Switch「显示安卓系统 App」：只控制 <code>com.android.</code> 开头的包，其他系统预装 App 不受影响；开关为页面本地 state，默认开，不写配置。本页所有右侧勾统一为 <code>CupertinoIcons.Outlined.Checkmark</code> + accent 色。</li>
+  <li>右上角「保存」由 5 次 setter 改为一次 <code>vm.saveRoutePolicy(routeMode, domainResolution, whitelist, blacklist, routeAds)</code>，写盘 5 → 1，消除返回卡顿；含 <code>App</code> 的 section 标题绕过 <code>sectionTitle()</code>、改用 <code>footnote</code> 样式，避免 <code>App</code> 被转成 <code>APP</code>。</li>
 </ul>
 <h3>已确认</h3>
 <ul>
-  <li>应用范围不限于有 launcher 入口的应用，没有 GUI 的及其他已安装应用都要计入；加载方式从 <code>CATEGORY_LAUNCHER</code> 改为枚举全部已安装应用。</li>
-  <li>系统应用判定用 <code>ApplicationInfo.FLAG_SYSTEM</code>；搜索时保留「第三方 / 系统内置」分组；组内按中文拼音与英文混合后的字母顺序排序。</li>
+  <li>App范围不限于有 launcher 入口的App，没有 GUI 的及其他已安装App都要计入；加载方式从 <code>CATEGORY_LAUNCHER</code> 改为枚举全部已安装App；本 App 自身不进名单。</li>
+  <li>系统 App 分组按包名前缀 <code>com.android.</code> 判定；「显示安卓系统 App」Switch 只影响这一前缀，其他系统预装 App 始终显示；开关为页面本地 state，默认开，不随保存提交。</li>
+  <li>搜索时保留「第三方 / 系统内置」分组；组内按中文拼音与英文混合后的字母顺序排序；长文本限宽单行省略，不换行。</li>
+  <li>域名解析策略分组下方固定 footnote：「域名解析策略仅对名单外的域名生效；名单内的域名始终不会解析为 IP。」；保存一次写盘，避免返回卡顿。</li>
 </ul>
 
 <h2>3. 路由策略页内：DNS 预设入口与自定义 DNS 服务商</h2>
@@ -195,7 +202,7 @@
 </pre>
 <h3>实现要点</h3>
 <ul>
-  <li><code>GlobalScreen.kt</code> 移除全局页「DNS 预设」入口行；在 <code>RoutePolicyScreen.kt</code> 的 <code>destMode</code> 配置区加入「DNS 预设」入口行，按 APP 模式不显示。</li>
+  <li><code>GlobalScreen.kt</code> 移除全局页「DNS 预设」入口行；在 <code>RoutePolicyScreen.kt</code> 的 <code>destMode</code> 配置区加入「DNS 预设」入口行，按 App 模式不显示。</li>
   <li>在通用 <code>ChoicePage</code> 上方增加横条按钮；扩展 <code>ChoiceSpec</code> 支持可选的顶部动作与底部说明。</li>
   <li>新建页填写名称、类型（普通 DNS / DoH）与地址：普通 DNS 为 IP（可多个），DoH 为 <code>https://</code> 开头的 URL。</li>
   <li>底层 <code>gobridge/dns.go</code> 已有 <code>custom</code> / <code>dnsCustom</code>；按确认方案自定义记录要存入配置文件的单独小节，需在配置模型新增该小节并让 <code>buildDNSConfig</code> 按选中服务商读取多地址。</li>
@@ -270,19 +277,19 @@
   <li>合并后的 section 不写标题；「上次结果」「提示」等非按钮行放在对应按钮行的下边，示例中紧跟「更新订阅」。</li>
 </ul>
 
-<h2>6. 策略编辑页：说明文本取代「规则信息」标题</h2>
+<h2>6. 策略编辑页：说明文本移到卡片下方（group 外 footnote）</h2>
 <h3>目标布局</h3>
 <pre>
 ┌──────────────────────────────────────────┐
 │ &lt; Back   Edit Policy      Save           │
 ├──────────────────────────────────────────┤
-│ ── Type: match rule; Value: target only. │
-│    Action: Direct/Proxy/Block. In order. │
 │ ┌──────────────────────────────────────┐ │
 │ │ Type                Domain (sub) &gt;   │ │
 │ │ Value                    example.com │ │
 │ │ Action              Proxy        &gt;   │ │
 │ └──────────────────────────────────────┘ │
+│ Type: match rule; Value: target only.    │
+│ Action: Direct/Proxy/Block. In order.    │
 │ ── Share &amp; Links ─────────────────────── │
 │ ┌──────────────────────────────────────┐ │
 │ │ Copy Rule JSON                       │ │
@@ -292,15 +299,15 @@
 │ └──────────────────────────────────────┘ │
 └──────────────────────────────────────────┘
 </pre>
-<p>说明文本位于卡片外、原先 section 标题的位置；按钮位于卡片内，两者位置与样式都不同，不会混淆。</p>
+<p>说明文本位于类型 / 值 / 动作卡片下方、group 外，作为 footnote（padding 36.dp/2.dp）显示；表单 section 不带标题。按钮位于卡片内，两者位置与样式都不同，不会混淆。早期「用说明文本取代『规则信息』标题」的方案已被本决策取代。</p>
 <h3>实现要点</h3>
 <ul>
-  <li>删除页面顶部那段独立的灰色提示文本（<code>EditScreens.kt:423</code>），把它作为 section 标题放在原「规则信息」的位置。</li>
-  <li>长文本需兼顾 <code>sectionTitle()</code> 样式与换行，保持 iOS 分组列表外观。</li>
+  <li>删除页面顶部那段独立灰色提示文本，不再用说明文本充当 section 标题；表单 section 保持无标题。</li>
+  <li>同一段文案以 <code>footnote</code> 样式放在卡片下方，<code>Modifier.padding(horizontal = 36.dp, vertical = 2.dp)</code>，与卡片内文字左边缘对齐。</li>
 </ul>
 <h3>已确认</h3>
 <ul>
-  <li>提示文本沿用 <code>sectionTitle()</code> 样式；换行后与首行用默认行间距，不额外调整。</li>
+  <li>说明文本在卡片下方、group 外作为 footnote，不是 section 标题；padding 固定 36.dp/2.dp。</li>
 </ul>
 
 <h2>7. 类型选择页：下方增加写法与规则说明（动作页同样加）</h2>
@@ -345,18 +352,33 @@
 <h3>已确认</h3>
 <ul>
   <li>说明为固定总述，不随选中项变化；每项各占一行；「动作」选择页也加同类说明。</li>
+  <li>说明是 group 外 footnote，padding 36.dp/2.dp；类型页 3 行、动作页 3 行，代码中固定为六条中文文案（见 <code>ChoicePage.kt</code> 的 <code>defaultFooterFor</code>）。</li>
 </ul>
 
 <h2>8. 全局交互约定：右侧勾选样式统一</h2>
-<p>所有在行右侧以打勾表达选中状态的地方（单选、多选、APP 名单、订阅分组等），一律使用与路由模式四个选项相同的样式：<code>CupertinoIcons.Outlined.Checkmark</code>、tint 为 <code>CupertinoTheme.colorScheme.accent</code>、<code>contentDescription = "已选中"</code>，参考 <code>RoutePolicyScreen.kt</code> 的 <code>radioRow</code>。现有使用 <code>CupertinoCheckBox</code>、<code>CheckmarkCircle</code> 的地方逐步收敛；Switch 开关不在此列。该约定已写入 <code>docs/014-UI_INTERACTION_SPEC.md</code>。</p>
+<p>所有在行右侧以打勾表达选中状态的地方（单选、多选、App 名单、订阅分组等），一律使用与路由模式四个选项相同的样式：<code>CupertinoIcons.Outlined.Checkmark</code>、tint 为 <code>CupertinoTheme.colorScheme.accent</code>、<code>contentDescription = "已选中"</code>，参考 <code>RoutePolicyScreen.kt</code> 的 <code>radioRow</code>。现有使用 <code>CupertinoCheckBox</code>、<code>CheckmarkCircle</code> 的地方逐步收敛；Switch 开关不在此列。该约定已写入 <code>docs/014-UI_INTERACTION_SPEC.md</code>。</p>
 
-<h2>9. 技术风险与待确认汇总</h2>
+<h2>9. 本轮补充约定：文案术语统一与保存性能</h2>
+<h3>文案术语</h3>
+<ul>
+  <li>所有用户可见文本中代表 App 的写法统一为 <code>App</code>：<code>APP</code> 与汉字「应用」都不再使用，避免混用；代码标识符与注释不受此约束。</li>
+  <li><code>sectionTitle()</code> 会把标题里的 <code>App</code> 自动变成 <code>APP</code>；含 <code>App</code> 的 section 标题绕过它，改用 <code>footnote</code> 样式渲染原字符串，确保屏幕显示 <code>App</code>（如路由策略页的 App 名单分区标题）。</li>
+  <li>本文档框线图框内保持英文、不写汉字，以维持等宽对齐；框内若出现 <code>APP</code> 一律改写成 <code>App</code>（当前框线图未出现 <code>APP</code>）。</li>
+</ul>
+<h3>保存性能（返回卡顿修复）</h3>
+<ul>
+  <li>路由策略页右上角「保存」原先用 5 次 setter 逐项写配置，导致返回卡顿；改为一次 <code>vm.saveRoutePolicy(routeMode, domainResolution, whitelist, blacklist, routeAds)</code>，写盘 5 → 1。</li>
+  <li>页面内选择仍就地暂存、不自动返回；保存统一由右上角触发。</li>
+</ul>
+
+<h2>10. 技术风险与待确认汇总</h2>
 <table>
   <tr><th>类别</th><th>内容</th><th>处理建议</th></tr>
   <tr><td>高风险</td><td>分组拖动排序：cupertino 的 section DSL 无重排能力</td><td>先做技术验证，再决定是否引入 reorderable 方案</td></tr>
   <tr><td>结构扩展</td><td><code>ChoicePage</code> 需要承载顶部按钮与底部说明</td><td>扩展 <code>ChoiceSpec</code>，保持通用页复用</td></tr>
   <tr><td>配置</td><td>自定义 DNS、分组排序的持久化字段</td><td>DNS 已有 <code>dnsCustom</code>；排序字段需新增</td></tr>
   <tr><td>文案</td><td>数量格式、说明文案、标题样式</td><td>开发前统一确认，避免返工</td></tr>
+  <tr><td>文案</td><td><code>sectionTitle()</code> 会把 <code>App</code> 转成 <code>APP</code></td><td>含 App 的标题改用 <code>footnote</code> 样式绕过</td></tr>
 </table>
 
 </body>

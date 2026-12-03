@@ -159,21 +159,46 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             .toSet()
 
     /**
-     * Persist visible groups. UNGROUPED is forced in, and the active node is
-     * cleared if its group is no longer visible (active node must be visible).
+     * Persist the group filter page in one shot: both the visible groups and
+     * the subscription display order come from the page's staged state, so
+     * Back can discard either without touching the config.
+     * UNGROUPED is forced in, and the active node is cleared if its group is
+     * no longer visible (active node must be visible).
      */
-    fun setVisibleGroups(groups: Set<String>) {
+    fun setGroupFilter(groups: Set<String>, order: List<String>) {
         val current = _config.value
-        val next = (groups + UNGROUPED_GROUP).intersect(
-            current.subscriptions.map { it.id } + UNGROUPED_GROUP
-        )
+        val subIds = current.subscriptions.map { it.id }
+        val nextVisible = (groups + UNGROUPED_GROUP).intersect(subIds.toSet() + UNGROUPED_GROUP)
+        val nextOrder = orderSubscriptionIds(current.subscriptions, order)
         val active = current.servers.firstOrNull { it.id == current.activeId }
         val activeGroup = active?.subscriptionId?.ifBlank { UNGROUPED_GROUP }
-        val nextActiveId = if (activeGroup != null && activeGroup in next) current.activeId else ""
-        saveConfig(current.copy(visibleGroups = next, activeId = nextActiveId))
+        val nextActiveId = if (activeGroup != null && activeGroup in nextVisible) current.activeId else ""
+        saveConfig(
+            current.copy(
+                visibleGroups = nextVisible,
+                groupOrder = nextOrder,
+                activeId = nextActiveId,
+            ),
+        )
         if (nextActiveId.isEmpty() && (current.global.tunEnabled || current.global.proxyEnabled)) {
             // Active node cleared: stop services so UI and runtime stay consistent.
             applyServiceFlags()
+        }
+    }
+
+    companion object {
+        /**
+         * Display order for subscription groups. Persisted ids come first,
+         * then any subscription missing from the saved order (e.g. a newly
+         * added one) in its config order. UNGROUPED is deliberately excluded:
+         * it is always rendered first by both the filter and server pages.
+         */
+        fun orderSubscriptionIds(
+            subscriptions: List<SubscriptionConfig>,
+            order: List<String>,
+        ): List<String> {
+            val ids = subscriptions.map { it.id }
+            return order.filter { it in ids }.distinct() + ids.filterNot { it in order }
         }
     }
 
@@ -196,6 +221,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setAppBlacklist(packages: Set<String>) {
         saveConfig(_config.value.copy(appBlacklist = packages))
+    }
+
+    /**
+     * Batch-save the whole route policy page in one disk write. The old
+     * per-field setters each synchronously read/serialise/write the config on
+     * the main thread; five consecutive calls made Back noticeably stutter.
+     * Single setters are kept for other callers.
+     */
+    fun saveRoutePolicy(
+        mode: String,
+        domainResolution: String,
+        whitelist: Set<String>,
+        blacklist: Set<String>,
+        routeAds: Boolean,
+    ) {
+        if (mode !in setOf("dest-whitelist", "dest-blacklist", "app-whitelist", "app-blacklist")) return
+        if (domainResolution !in setOf("none", "resolve")) return
+        val current = _config.value
+        saveConfig(
+            current.copy(
+                routeMode = mode,
+                domainResolution = domainResolution,
+                appWhitelist = whitelist,
+                appBlacklist = blacklist,
+                global = current.global.copy(routeAds = routeAds),
+            ),
+        )
+        applyServiceFlags()
     }
 
     /** Speed-test all given servers serially; returns the number succeeded. */
