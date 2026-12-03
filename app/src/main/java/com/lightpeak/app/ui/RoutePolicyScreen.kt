@@ -396,17 +396,23 @@ fun RoutePolicyPage(
                     checked = showAndroidSystemApps,
                     onCheckedChange = { checked ->
                         showAndroidSystemApps = checked
-                        // Hidden system apps must not stay silently selected.
+                        // AC: only com.android.* packages are hidden by this switch;
+                        // clear only those from the selection, not all system apps.
                         if (!checked) {
-                            val systemPackages = apps.filter { it.isSystem }.map { it.packageName }.toSet()
-                            if (isWhitelist) whitelist = whitelist - systemPackages
-                            else blacklist = blacklist - systemPackages
+                            val hiddenPackages = apps
+                                .filter { it.packageName.startsWith("com.android.") }
+                                .map { it.packageName }
+                                .toSet()
+                            if (isWhitelist) whitelist = whitelist - hiddenPackages
+                            else blacklist = blacklist - hiddenPackages
                         }
                     },
                     title = { CupertinoText("显示安卓系统 App") },
                 )
+                // AC: the switch hides only packages starting with "com.android.".
+                // Other preinstalled system apps (e.g. com.google.*) stay visible.
                 systemApps
-                    .filter { showAndroidSystemApps }
+                    .filter { showAndroidSystemApps || !it.packageName.startsWith("com.android.") }
                     .forEach { app ->
                     appRow(
                         app = app,

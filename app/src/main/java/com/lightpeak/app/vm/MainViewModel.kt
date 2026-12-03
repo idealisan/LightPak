@@ -581,7 +581,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun addSubscription(name: String, url: String) {
         val sub = SubscriptionConfig(id = newId(), name = name, url = url)
-        write { repository.upsertSubscription(sub) }
+        // AC: a newly added subscription is checked in the group filter by
+        // default, otherwise its nodes never appear in the server list.
+        write {
+            val fresh = freshConfig()
+            runWrites(
+                { repository.upsertSubscription(sub) },
+                { repository.setVisibleGroups(fresh.visibleGroups + sub.id) },
+            )
+        }
     }
 
     /**

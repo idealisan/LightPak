@@ -26,6 +26,7 @@
 
 - 如果项目远程是 GitHub，每个小变更尽快 commit 并 push，避免丢失和大量变更堆积。
 - 提交信息参考当前仓库最近 10 条提交的风格（`feat:` / `fix:` / `chore:` / `docs:`）；**绝不添加 `Co-authored-by` trailer**。
+- **Commit message 必须记录本次改动涉及的 AC（验收标准）编号或内容**，尤其是「用户明确要求过、容易被误当成缺陷改掉」的规则（例如 `docs/020-AC_*.md` 里的条目）。格式示例：`fix: 修正 App 过滤开关（AC: 仅 com.android. 前缀过滤，不改 isSystem）`。这样做的目的是防止后续在未经用户确认的情况下把以前的 AC 破坏掉；提交前先查 `docs/020-AC_*.md` 确认本次改动是否触碰已有 AC，若触碰必须在 commit message 中写明是「遵循 AC」还是「经用户确认变更 AC」。
 - **文档默认纳入版本控制**：本项目的 `docs/` 下文档需要提交（不被 gitignore 排除），不要因为"文档一般不提交"而把文档留在未跟踪状态。新增/更新文档后主动 commit 并 push。
 - 如果项目有 GitHub Actions workflow，完成一个功能后发布 Release 以触发 CI 构建。Release 只由 `v*` tag 触发的独立 release job 创建；build job 的 token 只有 `contents: read`，写权限只在 release job 上授予。
 - tag 推送前 CI 会断言 `v${versionName} == github.ref_name`，上传/发布前用 `apksigner verify` 校验签名，失败即中止。

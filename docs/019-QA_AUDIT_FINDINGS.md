@@ -18,7 +18,7 @@
 | 8 | P1 | `VM:245-248` | 清激活组后仍按旧开关走 RESTART | 取消勾选含活跃节点的组 | 空 activeId 运行 | 显式禁用开关 | 已修 |
 | 9 | P1 | `RoutePolicyScreen.kt:234-241` + `MainScreen.kt:555-568` | 策略页 mode/白名单/黑名单/routeAds 为本页 remember，未上提 | 点「DNS 预设」再返回 | 未保存的 staged 修改全部丢失 | 状态提到 MainScreen 按路由存续 | 已修 |
 | 10 | P1 | `EditScreens.kt:148,176` + `SectionRows.kt:97-99` | 密钥/密码仍 `sensitive=true` 掩码 | 编辑节点查看凭据 | 与「不脱敏」冲突，无法核对 | 删 sensitive 参数及分支 | 已修 |
-| 11 | P1 | `RoutePolicyScreen.kt:363-365` | 「显示安卓系统 App」只按 `com.android.` 前缀过滤，而 `isSystem` 由 FLAG_SYSTEM 判定 | 关闭开关 | com.google.*/厂商系统 App 仍显示；已勾选的仍提交 | 改用 `app.isSystem`；关闭时清除对应勾选 | 已修 |
+| 11 | ~~P1~~ **误判，已回退** | `RoutePolicyScreen.kt:363-365` | 审计认为「只按 `com.android.` 前缀过滤」是缺陷 | — | 该行为是**用户明确需求**，不是缺陷；错误改成 `isSystem` 会误隐藏 Google/厂商预装 App | 已回退为 `com.android.` 前缀过滤；AC 见 `docs/020-AC_SYSTEM_APP_FILTER.md` | 已按 AC 修正 |
 | 12 | P1 | `MainScreen.kt:274,220-237` + `RoutePolicyScreen:466` | 新增 DNS 服务商初始地址空、保存无校验；删除无确认 | 空地址保存 / 删除在用服务商 | 空 dnsCustom 解析失败；静默重置 system | 地址非空校验 + destructive 确认 | 已修 |
 | 13 | P1 | `AndroidManifest.xml:44,51-55` | VPN service `exported=false` 却声明 `SUPPORTS_ALWAYS_ON=true` | 系统开启常开 VPN | 跨 UID 绑定被拒，能力必失效 | 改 `exported=true`，保留 BIND_VPN_SERVICE | 已修 |
 | 14 | P1 | `README.md:83-84` | 发布命令仍写 v0.2.2 | 按文档发版 | CI tag 断言失败 | 同步为 v0.3.0（或当前版本） | 已修（v0.3.1） |
