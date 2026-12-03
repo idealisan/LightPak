@@ -62,7 +62,7 @@ fun LazySectionScope.labeledRow(label: String, value: String) {
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             CupertinoText(label)
-            CupertinoText(value)
+            CupertinoText(value, color = CupertinoTheme.colorScheme.label)
         }
     }
 }
@@ -156,6 +156,8 @@ private fun ServerRowContent(
     active: Boolean,
     activeIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     modifier: Modifier = Modifier,
+    // When set, the fixed leading slot shows a check instead of the active marker.
+    checked: Boolean? = null,
     onSetActive: () -> Unit,
     onEdit: () -> Unit,
 ) {
@@ -168,6 +170,28 @@ private fun ServerRowContent(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Fixed leading slot: always occupies the same width so multi-select
+        // checkmarks never shift the text. It holds the current-node marker in
+        // normal mode and the checkmark in selection mode.
+        Box(modifier = Modifier.width(20.dp), contentAlignment = Alignment.CenterStart) {
+            if (checked != null) {
+                if (checked) {
+                    CupertinoIcon(
+                        imageVector = CupertinoIcons.Outlined.Checkmark,
+                        tint = CupertinoTheme.colorScheme.accent,
+                        contentDescription = "已选中",
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            } else if (active && activeIcon != null) {
+                CupertinoIcon(
+                    imageVector = activeIcon,
+                    tint = CupertinoTheme.colorScheme.accent,
+                    contentDescription = "当前节点",
+                    modifier = Modifier.size(12.dp),
+                )
+            }
+        }
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -179,20 +203,10 @@ private fun ServerRowContent(
                     onClick = onSetActive,
                 ),
         ) {
-            Row(
+            Box(
                 modifier = Modifier.height(20.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                contentAlignment = Alignment.CenterStart,
             ) {
-                if (active && activeIcon != null) {
-                    Box(modifier = Modifier.width(16.dp)) {
-                        CupertinoIcon(
-                            imageVector = activeIcon,
-                            tint = CupertinoTheme.colorScheme.accent,
-                            contentDescription = "当前节点",
-                            modifier = Modifier.size(12.dp),
-                        )
-                    }
-                }
                 CupertinoText(title, maxLines = 1)
             }
             Box(
@@ -323,6 +337,114 @@ fun LazySectionScope.swipeableServerRow(
     }
 }
 
+/** Subscription row with iOS-style trailing swipe actions: 分享 / 删除.
+ * Editing stays on the trailing chevron. */
+@OptIn(
+    ExperimentalFoundationApi::class,
+    ExperimentalCupertinoApi::class,
+    InternalCupertinoApi::class,
+)
+fun LazySectionScope.swipeableSubscriptionRow(
+    title: String,
+    caption: String,
+    itemKey: Any? = null,
+    scrollableState: ScrollableState? = null,
+    onEdit: () -> Unit,
+    onShare: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    item(key = itemKey) {
+        val swipeState = rememberCupertinoSwipeBoxState(
+            key = itemKey ?: title,
+            scrollableState = scrollableState,
+        )
+        CupertinoSwipeBox(
+            state = swipeState,
+            itemWidth = 72.dp,
+            height = 52.dp,
+            startToEndFullSwipeEnabled = false,
+            endToStartFullSwipeEnabled = false,
+            actionItemBuilder = {
+                end(key = "share", onClick = onShare) {
+                    CupertinoSwipeBoxItem(
+                        color = CupertinoTheme.colorScheme.accent,
+                        onClick = onShare,
+                        label = "分享",
+                    )
+                }
+                end(key = "delete", onClick = onDelete) {
+                    CupertinoSwipeBoxItem(
+                        color = Color(0xFFFF3B30),
+                        onClick = onDelete,
+                        label = "删除",
+                    )
+                }
+            },
+        ) {
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable(
+                            interactionSource = null,
+                            indication = null,
+                            onClick = onEdit,
+                        ),
+                ) {
+                    CupertinoText(title, maxLines = 1)
+                    CupertinoText(
+                        caption,
+                        maxLines = 1,
+                        style = CupertinoTheme.typography.body.copy(
+                            fontSize = CupertinoTheme.typography.body.fontSize * 2f / 3f,
+                        ),
+                        color = CupertinoTheme.colorScheme.secondaryLabel,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clickable(
+                            interactionSource = null,
+                            indication = null,
+                            onClick = onEdit,
+                        ),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    CupertinoSectionDefaults.LabelChevron()
+                }
+            }
+        }
+    }
+}
+
+/** Server row in multi-select mode: checkmark lives in the same fixed leading
+ * slot as the current-node marker, so switching modes never shifts the text. */
+@OptIn(ExperimentalCupertinoApi::class)
+fun LazySectionScope.selectableServerRow(
+    title: String,
+    caption: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    item { padding ->
+        ServerRowContent(
+            title = title,
+            caption = caption,
+            active = false,
+            checked = checked,
+            modifier = Modifier
+                .padding(padding)
+                .clickable { onCheckedChange(!checked) },
+            onSetActive = { onCheckedChange(!checked) },
+            onEdit = {},
+        )
+    }
+}
+
 /** A row used in multi-select mode: whole row toggles, checkbox reflects the state. */
 @OptIn(ExperimentalCupertinoApi::class)
 fun LazySectionScope.selectableRow(
@@ -383,7 +505,12 @@ fun LazySectionScope.labeledPicker(
     link(
         onClick = { onPick(ChoiceSpec(label, options, value, onChange)) },
         title = { CupertinoText(label) },
-        caption = { CupertinoText(options.firstOrNull { it.second == value }?.first ?: value) },
+        caption = {
+            CupertinoText(
+                options.firstOrNull { it.second == value }?.first ?: value,
+                color = CupertinoTheme.colorScheme.label,
+            )
+        },
     )
 }
 

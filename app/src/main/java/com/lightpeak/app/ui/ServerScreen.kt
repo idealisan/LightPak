@@ -94,14 +94,9 @@ fun ServerScreen(
                             if (text.isNotBlank()) vm.importText(text)
                         }
                     })
-                    // The active node is guaranteed to be visible (the VM
-                    // clears it when its group is unchecked). Test/share/delete
-                    // of a single node now live in the row's swipe menu.
-                    visibleServers.firstOrNull { it.id == activeId }?.let { active ->
-                        add(MenuActionSpec("编辑当前节点") {
-                            onNavigate(NavRoute("server-edit", id = active.id))
-                        })
-                    }
+                    // Editing the active node is done via the row's trailing
+                    // chevron, not this menu. Test/share/delete of a single
+                    // node live in the row's swipe menu.
                 }
             },
         )
@@ -145,12 +140,11 @@ fun ServerScreen(
             }
         } else {
             val byGroup = visibleServers.groupBy { it.groupId() }
-            // Same order as the filter page: ungrouped pinned first, then
-            // subscriptions in the persisted groupOrder.
+            // Ungrouped pinned first, then subscriptions in config order.
             val groups = buildList {
                 if (UNGROUPED_GROUP in visibleGroups) add(UNGROUPED_GROUP to "未分组")
-                MainViewModel.orderSubscriptionIds(config.subscriptions, config.groupOrder)
-                    .forEach { id ->
+                config.subscriptions.forEach { sub ->
+                    val id = sub.id
                         if (id in visibleGroups) {
                             val name = config.subscriptions
                                 .firstOrNull { it.id == id }
@@ -184,7 +178,7 @@ fun ServerScreen(
                             else -> base
                         }
                         if (selectionMode) {
-                            selectableRow(
+                            selectableServerRow(
                                 title = title,
                                 caption = captionText,
                                 checked = server.id in selectedIds,

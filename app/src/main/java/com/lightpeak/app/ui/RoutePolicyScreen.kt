@@ -238,7 +238,7 @@ fun RoutePolicyPage(
     var routeAds by remember { mutableStateOf(config.global.routeAds) }
     var query by remember { mutableStateOf("") }
     // Display-only preference; not persisted in the config model.
-    var showAndroidSystemApps by remember { mutableStateOf(true) }
+    var showAndroidSystemApps by remember { mutableStateOf(false) }
     // Measured on the AVD: card margin 18dp + row inset 19dp per side. The
     // remaining width is split by the icon, gap and fixed checkmark slot.
     val appTextMaxWidth = LocalConfiguration.current.screenWidthDp.dp -

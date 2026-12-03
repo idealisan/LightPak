@@ -118,21 +118,14 @@ fun SubscriptionScreen(
                             selectedIds = if (checked) selectedIds + sub.id else selectedIds - sub.id
                         }
                     } else {
-                        link(
-                            onClick = { onNavigate(NavRoute("subscription-edit", id = sub.id)) },
-                            title = {
-                                androidx.compose.foundation.layout.Column {
-                                    CupertinoText(sub.name, maxLines = 1)
-                                    CupertinoText(
-                                        captionText,
-                                        maxLines = 1,
-                                        style = CupertinoTheme.typography.body.copy(
-                                            fontSize = CupertinoTheme.typography.body.fontSize * 2f / 3f,
-                                        ),
-                                        color = CupertinoTheme.colorScheme.secondaryLabel,
-                                    )
-                                }
-                            },
+                        swipeableSubscriptionRow(
+                            title = sub.name,
+                            caption = captionText,
+                            itemKey = sub.id,
+                            scrollableState = listState,
+                            onEdit = { onNavigate(NavRoute("subscription-edit", id = sub.id)) },
+                            onShare = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(sub.url)) },
+                            onDelete = { vm.requestRemoveSubscription(sub.id) },
                         )
                     }
                 }
