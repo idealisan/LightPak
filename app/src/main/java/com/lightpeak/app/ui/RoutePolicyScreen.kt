@@ -24,6 +24,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -244,7 +245,13 @@ fun RoutePolicyPage(
     val appTextMaxWidth = LocalConfiguration.current.screenWidthDp.dp -
         18.dp * 2 - 19.dp * 2 - 32.dp - 10.dp - 24.dp
 
-    val apps = remember(context) { loadInstalledApps(context) }
+    // Enumerating all packages + loading icons is expensive; do it off the main
+    // thread so opening this page stays responsive. The list appears once loaded.
+    val apps by produceState(initialValue = emptyList<AppEntry>(), context) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            loadInstalledApps(context)
+        }
+    }
     val destMode = routeMode == "dest-whitelist" || routeMode == "dest-blacklist"
     val selectedApps = if (routeMode == "app-whitelist") whitelist else blacklist
     val keyword = query.trim()

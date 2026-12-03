@@ -23,7 +23,7 @@ import com.lightpeak.app.vm.MainViewModel
 import io.github.robinpcrd.cupertino.CupertinoText
 import io.github.robinpcrd.cupertino.ExperimentalCupertinoApi
 import io.github.robinpcrd.cupertino.icons.CupertinoIcons
-import io.github.robinpcrd.cupertino.icons.filled.CheckmarkCircle
+import io.github.robinpcrd.cupertino.icons.outlined.Checkmark
 import io.github.robinpcrd.cupertino.section.link
 import io.github.robinpcrd.cupertino.section.section
 import io.github.robinpcrd.cupertino.section.sectionTitle
@@ -185,7 +185,7 @@ fun ServerScreen(
                                 title = title,
                                 caption = captionText,
                                 active = active,
-                                activeIcon = CupertinoIcons.Filled.CheckmarkCircle,
+                                activeIcon = CupertinoIcons.Outlined.Checkmark,
                                 itemKey = server.id,
                                 scrollableState = listState,
                                 onSetActive = { vm.setActive(server.id) },

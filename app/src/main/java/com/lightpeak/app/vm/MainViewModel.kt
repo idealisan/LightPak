@@ -506,7 +506,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun addSubscription(name: String, url: String) {
         val sub = SubscriptionConfig(id = newId(), name = name, url = url)
-        write { repository.upsertSubscription(sub) }
+        // 新增订阅默认加入可见分组，否则该分组的节点在服务器列表里看不到。
+        write {
+            runWrites(
+                { repository.upsertSubscription(sub) },
+                { repository.setVisibleGroups(_config.value.visibleGroups + sub.id) },
+            )
+        }
     }
 
     /**
