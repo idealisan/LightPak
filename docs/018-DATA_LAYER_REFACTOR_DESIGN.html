@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>数据模型与持久化重构方案设计（SQLite / 系统内部机制）</title>
+<title>数据模型与持久化重构方案设计（Room / SQLite）</title>
 <style>
   body {
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
@@ -33,97 +33,96 @@
   th { background: #f2f2f7; }
   .meta { color: #6e6e73; font-size: 14px; }
   .note { background: #fff8e1; border-left: 4px solid #ffb340; padding: 10px 14px; margin: 14px 0; }
+  .ok { background: #e8f8e8; border-left: 4px solid #34c759; padding: 10px 14px; margin: 14px 0; }
   .warn { background: #ffecec; border-left: 4px solid #ff3b30; padding: 10px 14px; margin: 14px 0; }
   ul { padding-left: 22px; }
-  .tag { display: inline-block; background: #e5e5ea; border-radius: 4px; padding: 0 6px; font-size: 12px; }
 </style>
 </head>
 <body>
 
 <h1>数据模型与持久化重构方案设计</h1>
-<p class="meta">日期：2026-12-03　｜　状态：方案阶段，暂缓实施　｜　来源需求：<code>docs/017-DEFERRED_REQUIREMENTS.md</code></p>
+<p class="meta">日期：2026-12-03　｜　状态：方案已定，待实施　｜　来源需求：<code>docs/017-DEFERRED_REQUIREMENTS.md</code></p>
 
-<p>本文给出把 App 配置从「单个 JSON 文件全量读写」迁移到「SQLite / 系统内部机制」的完整设计，用于改善性能与稳定性。方案覆盖现状量化分析、目标与约束、数据模型拆分、持久化接口、迁移与兼容、分阶段实施计划、风险与回滚。本文只做设计，不含实现代码。</p>
+<div class="ok">
+  <strong>已确认的决策：</strong>
+  <ul>
+    <li>采用 <strong>Room / SQLite</strong> 方案，不再比较 DataStore 等替代方案。</li>
+    <li><strong>不做数据迁移</strong>：当前为内测阶段，可直接丢弃旧数据从头添加；旧 <code>lightpeak.json</code> 不再读取。</li>
+    <li><strong>不做外部配置导入</strong>；<strong>保留目前所有导出/分享功能</strong>（分享链接、复制订阅地址、复制规则 JSON、复制日志）。</li>
+    <li><strong>单测先行</strong>：先把数据层接口与单测写好，锁定上层契约，避免开发过程中上层架构受过多影响。</li>
+  </ul>
+</div>
 
 <h2>1. 现状与问题量化</h2>
 
 <h3>1.1 当前实现</h3>
 <ul>
   <li>单一文件：<code>ConfigRepository.file = context.filesDir/lightpeak.json</code>，整份 <code>AppConfig</code> 以 JSON 存储。</li>
-  <li><code>load()</code>：一次性 <code>decodeFromString&lt;AppConfig&gt;</code>，随后 <code>normalize()</code> 做兼容性修复（空地址节点转直连、补 id、activeId 校正、visibleGroups 清洗、routeMode/domainResolution 非法值回退、同步 domainStrategy）。</li>
-  <li><code>save()</code>：读原文件 → 全量序列化 → <code>mergePreservingUnknown()</code> 深合并保留未知字段 → 写临时文件 → <code>renameTo</code> 原子替换。解析/读取失败时置位 <code>persistBlocked</code>，拒绝后续写盘以防覆盖原文件。</li>
-  <li>唯一内存源：<code>MainViewModel._config: MutableStateFlow&lt;AppConfig&gt;</code>；所有 UI 读它，所有变更经 <code>saveConfig(next)</code> 同步写盘。</li>
+  <li><code>load()</code>：<code>decodeFromString&lt;AppConfig&gt;</code> + <code>normalize()</code> 兼容修复（空地址节点转直连、补 id、activeId 校正、visibleGroups 清洗、非法值回退、domainStrategy 同步）。</li>
+  <li><code>save()</code>：读原文件 → 全量序列化 → <code>mergePreservingUnknown()</code> 深合并 → 写临时文件 → <code>renameTo</code>；失败置 <code>persistBlocked</code> 拒绝写盘。</li>
+  <li>唯一内存源：<code>MainViewModel._config: MutableStateFlow&lt;AppConfig&gt;</code>；所有 UI 读它，所有变更经 <code>saveConfig(next)</code> 同步写盘（约 20 处调用）。</li>
 </ul>
 
 <h3>1.2 问题</h3>
 <table>
   <tr><th>问题</th><th>现状证据</th><th>影响</th></tr>
-  <tr><td>全量写盘</td><td><code>saveConfig()</code> 每次 <code>repository.save()</code> 都做「读 + 序列化 + 合并 + 写 + rename」；一次只改一个字段也要重写整份配置（当前 AVD 配置约 30KB）</td><td>主线程卡顿。曾出现路由策略页一次保存连调 5 个 setter → 5 次写盘，已通过 <code>saveRoutePolicy()</code> 合并为 1 次，但全量写盘本质未变</td></tr>
-  <tr><td>写放大</td><td>测速结果 <code>results: Map&lt;String, ServerResult&gt;</code> 与节点、订阅、策略混在同一文件</td><td>高频更新（测速、流量统计）触发整份文件重写</td></tr>
-  <tr><td>一致性风险</td><td>端内全量替换，且需深合并保留未知字段（<code>mergePreservingUnknown</code>）</td><td>合并逻辑复杂、易出错；跨进程/并发写无事务保护</td></tr>
-  <tr><td>数据模型耦合</td><td><code>AppConfig</code> 是单一大类，含 global/servers/subscriptions/results/policies/routeMode/... 全部字段</td><td>局部更新必须构造整份新对象；无法按实体做增量 CRUD</td></tr>
-  <tr><td>外部格式绑定</td><td>字段名与 sun-ray <code>~/sunray.json</code> 一致；Go 侧 gobridge 直接接收全局配置 JSON</td><td>迁移时必须同时保证内核配置 JSON 与旧文件导入兼容</td></tr>
+  <tr><td>全量写盘</td><td>每次 <code>saveConfig()</code> 都「读 + 序列化 + 合并 + 写 + rename」整份配置（约 30KB）</td><td>主线程卡顿；曾一次保存触发 5 次写盘，已合并为 1 次但全量写盘本质未变</td></tr>
+  <tr><td>写放大</td><td>测速结果 <code>results</code> 与节点、订阅、策略混在同一文件</td><td>高频更新触发整份文件重写</td></tr>
+  <tr><td>一致性风险</td><td>全量替换 + 深合并保留未知字段；无事务</td><td>合并逻辑复杂、易出错；并发写无保护</td></tr>
+  <tr><td>模型耦合</td><td><code>AppConfig</code> 单一大类含全部字段</td><td>局部更新必须构造整份对象，无法按实体做增量 CRUD</td></tr>
 </table>
 
-<div class="note">
-  <strong>已采取的缓解措施：</strong>路由策略保存已合并为单次写盘（<code>vm.saveRoutePolicy()</code>）。本次重构是要从根本上消除全量写盘，而不是继续叠加批量技巧。
-</div>
-
-<h2>2. 目标与约束</h2>
+<h2>2. 目标、范围与约束</h2>
 
 <h3>2.1 目标</h3>
 <ul>
-  <li><strong>性能</strong>：局部更新只写相关实体，不再整份序列化；高频写入（测速结果）与低频配置分离。</li>
-  <li><strong>稳定性</strong>：用事务保证一致性；不再依赖「读原文件 + 深合并」保留未知字段；损坏时能局部恢复而非整份阻塞。</li>
-  <li><strong>可维护性</strong>：按实体建模，Repository 提供领域化 CRUD，ViewModel 不再构造整份 <code>AppConfig</code>。</li>
+  <li><strong>性能</strong>：局部更新只写相关实体；高频写入（测速结果）与低频配置分离。</li>
+  <li><strong>稳定性</strong>：事务保证一致性；不依赖「读原文件 + 深合并」；数据库损坏时可重建。</li>
+  <li><strong>可维护性</strong>：按实体建模，Repository 提供领域化 CRUD；ViewModel 不再构造整份 <code>AppConfig</code>。</li>
+  <li><strong>上层隔离</strong>：单测先行锁定接口，重构期间上层 UI / ViewModel 改动可控。</li>
 </ul>
 
-<h3>2.2 硬约束</h3>
-<ul>
-  <li>配置仍只保存在 app-private <code>filesDir</code>（Android 无桌面 <code>~/sunray.json</code> 概念）；不读写用户可见路径。</li>
-  <li>加载失败保留原数据：现行「原文件不可解析时拒绝写盘」的安全语义必须保留或等价替代。</li>
-  <li>不做 <code>.bak</code> 备份机制；不自动覆盖用户数据。</li>
-  <li>生成的 gobridge 内核配置 JSON（全局字段与 <code>domainStrategy</code> 同步逻辑）保持与原 <code>~/sunray.json</code> 兼容，预构建 AAR 不改。</li>
-  <li>依赖版本必须精确锁定（见 <code>gradle/libs.versions.toml</code>），禁用动态版本。</li>
-</ul>
-
-<h2>3. 方案选型</h2>
-
+<h3>2.2 范围</h3>
 <table>
-  <tr><th>方案</th><th>优点</th><th>缺点</th><th>结论</th></tr>
+  <tr><th>纳入</th><th>不纳入</th></tr>
   <tr>
-    <td><strong>Room / SQLite</strong></td>
-    <td>成熟关系模型；事务、增量 CRUD、查询能力强；适合节点/订阅/策略/结果等多实体与关联；迁移工具完备</td>
-    <td>引入依赖与注解处理；启动需 migration；表结构定义工作量较大</td>
-    <td><strong>推荐</strong>：作为最终方案</td>
-  </tr>
-  <tr>
-    <td>Jetpack DataStore（Proto / Preferences）</td>
-    <td>轻量、异步、事务性优于文件；适合小体量键值</td>
-    <td>仍需序列化整个配置对象（Proto 亦如此）；节点列表这类集合的局部更新优势不明显</td>
-    <td>可作为「全局设置」这类小对象的过渡，不作为全量替代</td>
-  </tr>
-  <tr>
-    <td>系统内部机制（SharedPreferences / 文件）</td>
-    <td>零依赖</td>
-    <td>与现状问题同源；无事务、无增量</td>
-    <td>不采用</td>
+    <td>
+      <ul>
+        <li>Entity / DAO / Database / TypeConverter 建模</li>
+        <li>Repository 领域化接口与实现</li>
+        <li>ViewModel 写路径改为领域化调用</li>
+        <li>数据层单测、Repository 单测、迁移到新库的契约测试</li>
+        <li>保留全部导出/分享功能</li>
+      </ul>
+    </td>
+    <td>
+      <ul>
+        <li><strong>旧 JSON 数据迁移</strong>（直接丢弃，从头添加）</li>
+        <li><strong>外部配置导入</strong>（sunray.json / lightpeak.json 入口删除）</li>
+        <li>unchanged: gobridge AAR 与内核配置 JSON 生成流程</li>
+        <li>UI 交互与业务规则（筛选、排序等）变更</li>
+      </ul>
+    </td>
   </tr>
 </table>
 
-<p><strong>建议</strong>：采用 Room 作为单一数据源（single source of truth）。可保留一次性「导出为 sunray.json」能力用于与其他客户端互操作，但运行时不再以 JSON 文件为存储。</p>
+<h3>2.3 硬约束</h3>
+<ul>
+  <li>配置仍只保存在 app-private <code>filesDir</code>；不读写用户可见路径。</li>
+  <li>不做 <code>.bak</code> 备份机制；内测阶段允许数据丢失。</li>
+  <li>gobridge 内核配置 JSON（global 字段与 <code>domainStrategy</code> 同步）保持兼容，预构建 AAR 不改。</li>
+  <li>依赖版本精确锁定至 <code>gradle/libs.versions.toml</code>，禁用动态版本。</li>
+</ul>
 
-<h2>4. 数据模型拆分</h2>
+<h2>3. 数据模型拆分</h2>
 
-<p>把单一 <code>AppConfig</code> 拆成关系表。框线图采用整屏外框画法，框内英文避免汉字影响对齐。</p>
-
-<h3>4.1 实体关系</h3>
+<h3>3.1 实体关系</h3>
 <pre>
 ┌────────────────────────────────────────────────────────────────┐
 │ GlobalConfigEntity (single row, id = 1)                        │
 │   listenPort / allowLan / logLevel / proxyMode / ...           │
-│   dnsPreset / dnsCustom / dnsProviderId / dnsProviders(JSON)   │
-│   routeMode / domainResolution / domainStrategy                │
+│   dnsPreset / dnsCustom / dnsProviderId / routeMode            │
+│   domainResolution / domainStrategy                            │
 ├────────────────────────────────────────────────────────────────┤
 │ SubscriptionEntity (1) ──────&lt; ServerEntity (N)                │
 │   id / name / url / updatedAt / serverCount / lastError        │
@@ -144,20 +143,48 @@
 └────────────────────────────────────────────────────────────────┘
 </pre>
 
-<h3>4.2 表结构建议</h3>
+<h3>3.2 表结构</h3>
 <table>
   <tr><th>表</th><th>主键</th><th>关键字段</th><th>说明</th></tr>
-  <tr><td><code>global_config</code></td><td><code>id = 1</code> 单行</td><td>listenPort, allowLan, logLevel, proxyMode, autoStart, envProxy, softRender, touchBar, routeCn, routeAds, domainStrategy, dnsPreset, dnsCustom, dnsProviderId, tunEnabled, tunName, tunMtu, tunGateway, proxyEnabled, speedNotification, routeMode, domainResolution</td><td>内嵌的 policies / dnsProviders 拆到独立表；避免把集合塞进单行</td></tr>
-  <tr><td><code>subscriptions</code></td><td><code>id</code></td><td>name, url, updatedAt, serverCount, lastError</td><td>订阅源；删除时级联删除其服务器（受确认流程约束）</td></tr>
-  <tr><td><code>servers</code></td><td><code>id</code></td><td>subscriptionId(FK, 可空→未分组), name, protocol, address, port, secret, method, user, pass, peerKey, flow, vlessEncrypt, vmessSecurity, vmessAlterId, freedomDomainStrategy, inboundTag, wg*, remoteDns, network, path, host, service, security, sni, alpn, fingerprint, allowInsecure, publicKey, shortId, spiderX</td><td>全部字段与 Kotlin <code>ServerConfig</code> / Go JSON 标签一一对应</td></tr>
-  <tr><td><code>policies</code></td><td><code>id</code>（新增代理主键）</td><td>position, type, value, action</td><td>规则按顺序匹配，用 position 保序；UI 的 index 映射到 position</td></tr>
-  <tr><td><code>server_results</code></td><td><code>serverId</code>(FK)</td><td>latencyMs, speedBps, testedAt</td><td>测速结果高频更新，独立表避免写放大；删除节点时级联删除</td></tr>
-  <tr><td><code>visible_groups</code></td><td><code>groupId</code></td><td>—</td><td>只存被勾选分组 id；UNGROUPED 固定存在（可在读取时强制注入而不落库）</td></tr>
-  <tr><td><code>dns_providers</code></td><td><code>id</code></td><td>position, name, type, addresses(JSON)</td><td>自定义 DNS 服务商；多地址以 JSON 数组存一列，读写时映射为 <code>List&lt;String&gt;</code></td></tr>
+  <tr><td><code>global_config</code></td><td><code>id = 1</code></td><td>listenPort, allowLan, logLevel, proxyMode, autoStart, envProxy, softRender, touchBar, routeCn, routeAds, domainStrategy, dnsPreset, dnsCustom, dnsProviderId, tunEnabled, tunName, tunMtu, tunGateway, proxyEnabled, speedNotification, routeMode, domainResolution</td><td>单行；policies / dnsProviders 拆到独立表</td></tr>
+  <tr><td><code>subscriptions</code></td><td><code>id</code></td><td>name, url, updatedAt, serverCount, lastError</td><td>订阅源；删除时按确认流程处理其服务器</td></tr>
+  <tr><td><code>servers</code></td><td><code>id</code></td><td>subscriptionId(FK, 空→未分组), name, protocol, address, port, secret, method, user, pass, peerKey, flow, vlessEncrypt, vmessSecurity, vmessAlterId, freedomDomainStrategy, inboundTag, wg*, remoteDns, network, path, host, service, security, sni, alpn, fingerprint, allowInsecure, publicKey, shortId, spiderX</td><td>与 Kotlin <code>ServerConfig</code> / Go JSON 标签一一对应</td></tr>
+  <tr><td><code>policies</code></td><td><code>id</code></td><td>position, type, value, action</td><td>按 position 保序</td></tr>
+  <tr><td><code>server_results</code></td><td><code>serverId</code>(FK)</td><td>latencyMs, speedBps, testedAt</td><td>高频更新独立表，避免写放大</td></tr>
+  <tr><td><code>visible_groups</code></td><td><code>groupId</code></td><td>—</td><td>只存被勾选分组；UNGROUPED 读取时强制注入</td></tr>
+  <tr><td><code>dns_providers</code></td><td><code>id</code></td><td>position, name, type, addresses(JSON)</td><td>多地址以 JSON 数组存一列（TypeConverter）</td></tr>
 </table>
 
 <div class="note">
-  <strong>为什么 addresses / dnsCustom 仍用 JSON 字符串：</strong>它们只是内部使用的字符串数组，不作为查询条件，也不参与关系运算。用 Room TypeConverter 映射即可，避免为一维数组建从表带来的复杂度。
+  <strong>addresses 仍用 JSON 列：</strong>该数组不作为查询条件、不参与关系运算，用 Room TypeConverter 映射即可，避免一维数组建从表带来的复杂度。
+</div>
+
+<h2>4. 单测先行（关键）</h2>
+
+<p>为避免开发过程中上层架构受过多影响，先把数据层接口与单测写下，作为「契约锁定」。单测先于实现编写，实现完成后必须全部通过。</p>
+
+<h3>4.1 需要锁定的契约</h3>
+<table>
+  <tr><th>契约</th><th>单测覆盖点</th><th>保护的上层</th></tr>
+  <tr><td><code>ConfigRepository</code> 接口</td><td>每个方法签名、返回值语义（成功/失败）、异常类型</td><td>MainViewModel 的所有调用点（约 20 处）</td></tr>
+  <tr><td><code>observeConfig(): Flow&lt;AppConfig&gt;</code></td><td>发出时机、初始默认值、多表聚合结果、局部更新只发一次</td><td>UI 的 <code>collectAsState()</code> 与重组行为</td></tr>
+  <tr><td>领域化写方法</td><td>updateGlobal / upsertServer / deleteServers / setActive / setVisibleGroups / replacePolicies / updateResults / upsertDnsProvider 的输入输出与事务边界</td><td>各编辑页与列表页的 staged-save 语义</td></tr>
+  <tr><td><code>AppConfig</code> 领域模型</td><td>默认值、字段完整性、与当前 UI 读取字段一致</td><td>所有 UI 组件读取的字段集合</td></tr>
+  <tr><td>导出功能</td><td>shareServer / shareServers / 订阅地址 / 规则 JSON / 日志文本的生成结果逐字一致</td><td>_server screen 分享、批量复制链接、编辑页复制、日志页复制</td></tr>
+  <tr><td>gobridge 配置生成</td><td><code>domainResolution → domainStrategy</code> 同步、生成的 JSON 与现版本逐字段一致</td><td>预构建 AAR 与内核启动</td></tr>
+</table>
+
+<h3>4.2 测试策略</h3>
+<ul>
+  <li><strong>DAO 单测</strong>：Room in-memory database（<code>Room.inMemoryDatabaseBuilder</code>），不依赖真实设备。</li>
+  <li><strong>Repository 单测</strong>：Fake DAO 或 in-memory DB，验证领域方法的事务与聚合行为。</li>
+  <li><strong>契约测试</strong>：用当前 <code>AppConfig</code> 实例作为输入，断言新 Repository 读出的领域对象与旧模型逐字段一致（字段对字段，不做数据迁移，只验证模型契约）。</li>
+  <li><strong>导出回归测试</strong>：固定输入 → 断言导出文本与现状实现一致，确保重构不影响用户可感知的分享/复制功能。</li>
+  <li>单测框架用现有 <code>testImplementation(libs.junit)</code>；如需 Room 测试依赖，精确版本写入 <code>libs.versions.toml</code>。</li>
+</ul>
+
+<div class="ok">
+  <strong>完成标准：</strong>在写任何生产代码之前，上述单测文件全部存在且能编译；实现完成后全部通过。任何单测失败都视为契约被破坏，先修实现或重新协商接口，不改测试迁就实现。
 </div>
 
 <h2>5. 持久化接口设计</h2>
@@ -166,7 +193,7 @@
 <pre>
 ┌────────────────────────────────────────────────────────────────┐
 │ interface ConfigRepository                                     │
-│   observeConfig(): Flow&lt;AppConfig&gt;      -- 聚合多表 + 映射    │
+│   observeConfig(): Flow&lt;AppConfig&gt;      -- 多表聚合 + 映射    │
 │   updateGlobal(block): Result            -- 单行局部 UPDATE    │
 │   upsertServer / deleteServers / setActive                    │
 │   upsertSubscription / deleteSubscriptions                    │
@@ -174,87 +201,76 @@
 │   replacePolicies(list)                                       │
 │   updateResults(map)             -- 高频，独立事务            │
 │   upsertDnsProvider / deleteDnsProvider                       │
-│   exportSunrayJson(): String     -- 一次性导出，兼容旧格式    │
-│   importSunrayJson(text): Result -- 一次性导入 + normalize     │
+│   -- 导出（保留，无导入）                                     │
+│   exportShareLink(server): String                             │
+│   exportShareLinks(servers): String                           │
+│   exportSubscriptionUrl(sub): String                          │
+│   exportPolicyJson(policy): String                            │
 └────────────────────────────────────────────────────────────────┘
 </pre>
 
 <h3>5.2 写路径改造</h3>
 <ul>
-  <li>现状：<code>saveConfig(next: AppConfig)</code> 同步全量写盘，调用点约 20 处。</li>
+  <li>现状：<code>saveConfig(next: AppConfig)</code> 同步全量写盘，约 20 处调用。</li>
   <li>目标：ViewModel 改为调用领域化方法（如 <code>setRouteMode</code> → <code>repository.updateGlobal { it.copy(routeMode = ...) }</code>），每次只 UPDATE 单行/单表。</li>
-  <li>异步化：所有写在 <code>Dispatchers.IO</code> 执行；UI 读 <code>Flow</code> 观察结果。原先「点击保存立即返回」改为「写事务完成后更新 StateFlow」，需保持右上角保存的 staged-save 语义。</li>
-  <li>一致性：跨表操作（如删除订阅同时删服务器与结果）放同一 Room 事务。</li>
+  <li>异步化：写在 <code>Dispatchers.IO</code> 执行；UI 读 <code>Flow</code>。保持右上角保存的 staged-save 语义。</li>
+  <li>一致性：跨表操作（删除订阅同时删服务器与结果）放同一 Room 事务。</li>
 </ul>
 
-<h3>5.3 安全语义保留</h3>
+<h3>5.3 数据丢失与重建</h3>
 <ul>
-  <li>迁移或导入失败时不得写库；保留原数据并可提示用户。</li>
-  <li>现行 <code>persistBlocked</code>（解析失败后拒绝写盘）在 SQLite 下由「导入事务失败回滚 + 保持原数据」等价替代；不再需要手动深合并保留未知字段。</li>
-  <li>不再做 <code>.bak</code>；数据库文件本身由 Room 的 migration 机制管理版本。</li>
+  <li>首次启动：DB 不存在 → 建空库、写默认全局行；无旧数据可读。</li>
+  <li>数据库损坏：由 Room 重建（内测阶段允许丢数据），记录日志提示用户重新添加。</li>
+  <li>不保留 <code>persistBlocked</code> / <code>mergePreservingUnknown</code> 旧路径；不做 <code>.bak</code>。</li>
 </ul>
 
-<h2>6. 迁移与兼容</h2>
+<h2>6. 导出功能保留清单</h2>
 
-<h3>6.1 一次性数据迁移</h3>
-<pre>
-  App start
-     │
-     ├─ Room DB exists? ──yes──&gt; open &amp; migrate (Room Migration)
-     │
-     └─ no ──&gt; lightpeak.json exists?
-                    │
-                    ├─ yes ──&gt; parse JSON -&gt; normalize() -&gt; INSERT into tables
-                    │           (single transaction) -&gt; mark migrated
-                    │           (keep original file untouched)
-                    │
-                    └─ no ──&gt; empty DB, defaults
-</pre>
-<ul>
-  <li>迁移在首次启动时同步执行一次（数据量小，30KB 级），完成后置 migration 标记，之后不再读 JSON。</li>
-  <li>迁移失败：回滚事务、保留原 JSON 文件、记录 <code>configError</code>，App 仍可用默认配置启动，不覆盖原文件。</li>
-  <li>复用现有 <code>normalize()</code> 逻辑，保证迁移后的数据与当前加载行为一致（id 补齐、activeId 校正、visibleGroups 清洗、routeMode 回退、domainStrategy 同步）。</li>
-</ul>
+<p>以下功能<strong>全部保留</strong>，行为与文本逐字不变（由第 4 节导出回归测试保护）：</p>
+<table>
+  <tr><th>功能</th><th>当前位置 / 入口</th><th>实现</th></tr>
+  <tr><td>复制单节点分享链接</td><td>节点编辑页「复制分享链接」、节点列表左滑「分享」</td><td><code>vm.shareServer(server)</code></td></tr>
+  <tr><td>批量复制节点分享链接</td><td>节点列表菜单「复制选中节点分享链接（N）」</td><td><code>vm.shareServers(servers)</code></td></tr>
+  <tr><td>复制订阅地址</td><td>订阅编辑页「复制订阅地址」、订阅列表左滑「分享」</td><td>直接取 <code>subscription.url</code></td></tr>
+  <tr><td>复制规则 JSON</td><td>策略编辑页「复制规则 JSON」</td><td><code>Json.encodeToString(draft)</code></td></tr>
+  <tr><td>复制全部日志</td><td>日志页菜单「复制全部日志」</td><td><code>logs.joinToString("\n")</code></td></tr>
+</table>
 
-<h3>6.2 外部格式兼容</h3>
-<ul>
-  <li>保留「导入 sunray.json / 旧 lightpeak.json」入口：解析 → normalize → 写库，字段标签与 Go 侧一致。</li>
-  <li>保留「导出」能力：从表聚合出与现格式一致的 JSON（含 gobridge 需要的 global 字段），供跨客户端互操作或调试。</li>
-  <li>gobridge 调用方式不变：仍以 JSON 字符串传参，AAR 不重新生成；<code>domainResolution → domainStrategy</code> 的同步改在数据层完成。</li>
-</ul>
+<div class="warn">
+  <strong>不做导入：</strong>删除「从剪贴板导入节点 / 分享链接」「粘贴订阅内容」「粘贴订阅地址」等入口，以及旧 JSON 文件读取逻辑。内测阶段用户需从头添加数据。
+</div>
 
 <h2>7. 分阶段实施计划</h2>
 <table>
   <tr><th>阶段</th><th>内容</th><th>验收标准</th><th>风险</th></tr>
-  <tr><td>P0 准备</td><td>引入 Room 依赖（精确版本写入 libs.versions.toml）；定义 Entity / DAO / Database / TypeConverter；编写单元测试</td><td>编译通过；Entity 与现有 Kotlin/Go 字段全量对齐</td><td>依赖引入失败或版本冲突</td></tr>
-  <tr><td>P1 双写影子期</td><td>保留 JSON 为源，写操作同时写 Room；读仍走 JSON；对比两者一致性</td><td>所有现有操作后，Room 数据与 JSON 解析结果一致</td><td>双写不一致需定位</td></tr>
-  <tr><td>P2 切换读源</td><td>Room 成为唯一读源；ViewModel 改收 <code>Flow&lt;AppConfig&gt;</code>；写走领域化方法</td><td>AVD 上所有页面功能与改造前一致；无卡顿</td><td>Flow 重组时机、staged-save 语义变化</td></tr>
-  <tr><td>P3 迁移与兼容</td><td>实现 JSON→DB 一次性迁移、导入/导出、失败回滚</td><td>用现有 AVD 配置（含 21 个订阅）迁移后数据完整；旧文件导入成功</td><td>数据丢失（必须可回滚）</td></tr>
-  <tr><td>P4 清理</td><td>移除 <code>File</code>/<code>mergePreservingUnknown</code>/<code>persistBlocked</code> 旧路径；保留导出入口</td><td>编译通过；代码无残留全量写盘</td><td>误删兼容逻辑</td></tr>
+  <tr><td><strong>P0 单测先行</strong></td><td>定义 Repository 接口与领域模型；编写第 4 节全部单测（此时可编译失败或测试失败）</td><td>单测文件齐全、可编译；契约文档化</td><td>接口设计不当导致后续频繁返工</td></tr>
+  <tr><td>P1 数据层实现</td><td>引入 Room（精确版本）；Entity / DAO / Database / TypeConverter / Repository 实现；in-memory DB 单测通过</td><td>P0 单测全部通过；DB CRUD 正确</td><td>Room 注解处理、版本冲突</td></tr>
+  <tr><td>P2 写路径切换</td><td>ViewModel 改用领域化写方法；UI 保持原样；逐页验证 staged-save</td><td>所有页面功能与重构前一致；无卡顿</td><td>异步写与保存/返回时序变化</td></tr>
+  <tr><td>P3 导出回归</td><td>确认第 6 节导出功能全部保留；删除导入入口与旧 JSON 读写路径</td><td>导出回归测试通过；无残留导入入口</td><td>误删导出功能</td></tr>
+  <tr><td>P4 清理与验证</td><td>移除 <code>File</code>/<code>mergePreservingUnknown</code>/<code>persistBlocked</code>；全量回归 + AVD 验证</td><td>编译通过；工作区无旧路径残留</td><td>旧逻辑残留</td></tr>
 </table>
 
 <h2>8. 风险与回滚</h2>
 <div class="warn">
   <strong>主要风险：</strong>
   <ul>
-    <li>数据丢失：迁移或 migration 出错可能损坏用户配置。缓解：事务 + 迁移前保留原文件 + 失败可回退到旧版本读取路径。</li>
-    <li>行为回归：ViewModel 从「同步 saveConfig」改为「异步 Flow」可能改变页面保存/返回时序。缓解：P1 影子期与 P2 逐页验证。</li>
-    <li>与 sun-ray 格式漂移：字段名或 domainStrategy 同步若不一致，内核配置会失效。缓解：导出快照对比测试 + AAR 不改。</li>
+    <li>上层受影响：ViewModel 约 20 处写调用改造，可能引入行为回归。缓解：P0 单测锁定接口 + P2 逐页验证。</li>
+    <li>导出文本漂移：重构后分享链接/JSON 格式变化。缓解：导出回归测试逐字比对。</li>
+    <li>gobridge 配置漂移：<code>domainStrategy</code> 同步或 global 字段缺失导致内核启动失败。缓解：配置生成契约测试 + AAR 不改。</li>
   </ul>
 </div>
-<p><strong>回滚策略</strong>：P0–P3 期间保留 JSON 路径与开关（feature flag 或构建参数），一旦验证失败可切回旧读源；P4 清理前需完成全量回归。</p>
+<p><strong>回滚策略</strong>：内测阶段允许丢数据，P0–P3 期间保留旧 JSON 读写代码（feature flag 切换），任一阶段验证失败可切回旧路径；P4 清理前需完成全量回归。</p>
 
 <h2>9. 待确认事项</h2>
 <ul>
-  <li>选型最终确认：Room（推荐）还是 DataStore + 局部序列化？</li>
-  <li>是否允许 P1 双写期（增加短期复杂度但降低切换风险）？</li>
-  <li>迁移后旧 <code>lightpeak.json</code> 的处置：保留只读、还是用户确认后由 App 提示删除？（按项目规则，不自动删除）</li>
-  <li>导出 sunray.json 的触发方式：手动导出按钮还是自动后台生成？</li>
-  <li>测速结果是否允许一定时长的内存缓存后批量落库，进一步降低写频率？</li>
+  <li>Room 依赖的具体版本（写入 <code>libs.versions.toml</code> 时确定）。</li>
+  <li>数据库损坏时是否给出 UI 提示（建议：日志 + 全局页错误行，不弹窗）。</li>
+  <li>测速结果是否允许内存缓存后批量落库，进一步降低写频率。</li>
+  <li>删除导入入口后，是否需要一次性提示用户「旧数据不再支持」。</li>
 </ul>
 
 <h2>10. 与现有需求的边界</h2>
-<p>本重构只改持久化与数据层，不改变 UI 交互与筛选/排序等业务规则。暂缓的「订阅分组拖动排序」（见 <code>docs/017</code>）与本重构独立：前者是交互方案未定，后者是存储方案未定，二者可各自排期。</p>
+<p>本重构只改持久化与数据层，不改变 UI 交互与业务规则。暂缓的「订阅分组拖动排序」（见 <code>docs/017</code>）与本重构独立：前者是交互方案未定，后者是存储方案已定，二者可各自排期。</p>
 
 </body>
 </html>
